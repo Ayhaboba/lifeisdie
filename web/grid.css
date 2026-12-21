@@ -4,6 +4,8 @@
   --text: #232321;
   --muted: #65655e;
   --edge: #c3c0b9;
+  --grid-edge: #625e56;
+  --grid-current: #292621;
   --future: #f5f4f0;
   --past: #c5b194;
   --current: #f0dfc7;
@@ -22,6 +24,8 @@
     --text: #f2efe9;
     --muted: #b0aba0;
     --edge: #5e594f;
+    --grid-edge: #9c9385;
+    --grid-current: #f0dcbf;
     --future: #24231f;
     --past: #66523c;
     --current: #332b20;

@@ -1,4 +1,4 @@
-// The diagonal settling rule is adapted from Sandspiel's update_sand at
+// The original sand model was adapted from Sandspiel's update_sand at
 // 9936e06b07a583aedfba9589c0cead2917f405fb.
 // Copyright (c) 2018 Max Bittker. See third-party/sandspiel.LICENSE.
 use serde::Serialize;
@@ -70,7 +70,6 @@ fn lower_peak(fraction: f32) -> f32 {
 #[derive(Serialize)]
 pub struct Grain {
     pub step: u64,
-    pub x: f32,
     pub y: f32,
 }
 
@@ -92,9 +91,7 @@ pub fn frame(age: u64, duration: u64) -> Frame {
     let settled_step = step_at(age.saturating_sub(FLIGHT_MS), duration);
     let lower = collect_lower(settled_step);
     let peak = lower_peak(settled_step as f32 / STEPS as f32);
-    let surface = |column: usize| {
-        (peak + SLOPE * column.abs_diff(CENTER) as f32).min(HEIGHT as f32 - 0.5)
-    };
+    let impact = peak.clamp(0.0, HEIGHT as f32 - 0.5);
     let falling = (settled_step + 1..=step)
         .filter_map(|ordinal| {
             let time = age - start_of(ordinal, duration);
@@ -102,28 +99,10 @@ pub fn frame(age: u64, duration: u64) -> Frame {
                 return None;
             }
 
-            // Acceleration carries the grain down the neck. At contact, it
-            // slides toward the lower of the two neighboring pile surfaces.
-            let lane = ordinal as usize % 3;
-            let column = CENTER + lane - 1;
-            let x = column as f32 + 0.5;
+            // Every pulse shares the central axis and stops at the pile.
             let phase = time as f32 / FLIGHT_MS as f32;
             let y = -4.0 + phase * phase * (HEIGHT as f32 + 4.0) * 1.65;
-            let impact = surface(column);
-            if y <= impact {
-                return Some(Grain { step: ordinal, x, y });
-            }
-            let shifted = if surface(column - 1) > surface(column + 1) {
-                column - 1
-            } else {
-                column + 1
-            };
-            let slide = ((y - impact) / 4.0).clamp(0.0, 1.0);
-            Some(Grain {
-                step: ordinal,
-                x: x + (shifted as f32 - column as f32) * slide,
-                y: (impact + (surface(shifted) - impact).max(0.0) * slide).max(-4.0),
-            })
+            Some(Grain { step: ordinal, y: y.min(impact) })
         })
         .collect();
     let remaining = (STEPS - step) as usize * RESERVOIR.len() / STEPS as usize;

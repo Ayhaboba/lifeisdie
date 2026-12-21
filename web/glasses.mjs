@@ -65,34 +65,51 @@ function drawPile(ctx, surface, indexes, x, y, unit, reverse, colors) {
 
 function drawFlow(ctx, falling, x, stem, unit, colors) {
   if (!falling.length) return;
-  const opacity = ctx.globalAlpha;
+  let first = Infinity, last = -Infinity;
   for (const grain of falling) {
-    const px = x + (grain.x - WIDTH / 2) * unit;
-    const py = stem + (4 + grain.y) * unit;
-    const streamWidth = Math.max(.75, unit * .2);
-    const trail = Math.max(2, Math.min(20, unit * (grain.y + 6) * .28));
-    const gradient = ctx.createLinearGradient(0, py - trail, 0, py);
-    gradient.addColorStop(0, "transparent");
-    gradient.addColorStop(.64, colors.grain);
-    gradient.addColorStop(1, colors.sand);
-    ctx.fillStyle = gradient;
-    ctx.globalAlpha = opacity * .85;
-    ctx.fillRect(px - streamWidth / 2, py - trail, streamWidth, trail);
-    ctx.fillStyle = colors.sand;
-    ctx.globalAlpha = opacity;
-    ctx.beginPath();
-    for (let speck = 0; speck < 18; speck++) {
-      const hash = (grain.step * 31 + speck * 73) % 97;
-      const spread = Math.max(.4, Math.min(1.6, (grain.y + 6) / 18));
-      const sx = px + (hash / 97 - .5) * unit * spread;
-      const sy = py - trail * (speck / 18) + ((hash % 7) - 3) * unit * .14;
-      const r = Math.max(.18, unit * (.035 + hash % 5 * .023));
-      ctx.moveTo(sx + r, sy);
-      ctx.arc(sx, sy, r, 0, Math.PI * 2);
-    }
-    ctx.fill();
+    first = Math.min(first, grain.y);
+    last = Math.max(last, grain.y);
   }
-  ctx.globalAlpha = opacity;
+  const tail = Math.max(1.5, Math.min(4.5, (last + 6) * .22));
+  const top = stem + Math.max(0, 4 + first - tail) * unit;
+  const tip = stem + Math.max(.35, 4 + last) * unit;
+  const length = tip - top;
+  if (length <= 0) return;
+
+  // Successive pulses share one centered silhouette even at minute-scale rates.
+  const radius = Math.max(.36, unit * .21);
+  const centerY = top + length * .56;
+  const stream = new Path2D();
+  stream.moveTo(x, top);
+  stream.quadraticCurveTo(x + radius * 2, centerY, x, tip);
+  stream.quadraticCurveTo(x - radius * 2, centerY, x, top);
+  stream.closePath();
+
+  const tone = ctx.createLinearGradient(x, top, x, tip);
+  tone.addColorStop(0, "transparent");
+  tone.addColorStop(.22, colors.sand);
+  tone.addColorStop(.8, colors.sand);
+  tone.addColorStop(1, colors.grain);
+  ctx.fillStyle = tone;
+  ctx.fill(stream);
+
+  ctx.save();
+  ctx.clip(stream);
+  ctx.globalAlpha *= .7;
+  ctx.fillStyle = colors.glint;
+  ctx.beginPath();
+  const seed = falling[0].step + Math.floor(last * 13);
+  const count = Math.min(90, Math.ceil(length * .95));
+  for (let i = 0; i < count; i++) {
+    const hash = (seed * 31 + i * 73) % 97;
+    const px = x + (hash / 97 - .5) * radius * 2;
+    const py = top + (i + hash / 97) / count * length;
+    const size = Math.max(.15, unit * (.027 + hash % 5 * .012));
+    ctx.moveTo(px + size, py);
+    ctx.arc(px, py, size, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.restore();
 }
 
 export function drawGlass(ctx, x, y, height, fraction, colors, frame) {

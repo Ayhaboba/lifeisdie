@@ -60,9 +60,9 @@ function tile(ctx, box, fill, colors, active) {
   const gap = Math.min(1.35, box.size * .13);
   ctx.fillStyle = fill;
   ctx.fillRect(box.x + gap, box.y + gap, box.size - 2 * gap, box.size - 2 * gap);
-  if (box.size >= 12) {
-    ctx.strokeStyle = active ? colors.sand : colors.edge;
-    ctx.lineWidth = active ? 1.2 : .6;
+  if (box.size >= 5) {
+    ctx.strokeStyle = active ? colors["grid-current"] : colors["grid-edge"];
+    ctx.lineWidth = active ? 1.65 : box.size >= 32 ? 1 : .75;
     ctx.strokeRect(box.x + gap, box.y + gap, box.size - 2 * gap, box.size - 2 * gap);
   }
 }
@@ -118,7 +118,7 @@ export function paint({ctx, camera, range, now, colors, frame, mode}) {
         const inset = Math.min(12, box.size * .09);
         text(ctx, dayLabel(number, box.size < 115), box.x + inset, box.y + inset, colors.text, box.size < 75 ? 9 : 12, box.size - inset * 2);
         if (box.size < 95) {
-          if (box.size >= 57) text(ctx, valueLabel(day, now, mode), box.x + inset, box.y + box.size - inset - 11, colors.muted, 10, box.size - inset * 2);
+          if (box.size >= 57) text(ctx, valueLabel(day, now, mode), box.x + inset, box.y + box.size - inset - 11, colors.text, 10, box.size - inset * 2);
           continue;
         }
         const layout = box.size >= 300 ? minuteLayout(day) : null;
@@ -170,7 +170,7 @@ export function paint({ctx, camera, range, now, colors, frame, mode}) {
   if (today >= range.first && today <= range.last && camera.scale < 39) {
     const box = camera.project(dayBox(today - range.first, camera.columns));
     if (intersects(box, camera)) {
-      ctx.strokeStyle = colors.sand;
+      ctx.strokeStyle = colors["grid-current"];
       ctx.lineWidth = 1.4;
       const size = Math.max(box.size - 1, 3);
       ctx.strokeRect(box.x + (box.size - size) / 2, box.y + (box.size - size) / 2, size, size);
