@@ -10,7 +10,7 @@ use std::{
 use axum::{
     Json, Router,
     extract::{Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{Html, IntoResponse},
     routing::get,
 };
@@ -33,7 +33,7 @@ fn unix_ms() -> u64 {
 
 fn no_cache() -> HeaderMap {
     let mut headers = HeaderMap::new();
-    headers.insert("cache-control", "no-store".parse().unwrap());
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers
 }
 

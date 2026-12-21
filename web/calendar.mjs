@@ -2,6 +2,8 @@ const DAY = 86_400_000;
 const MINUTE = 60_000;
 const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const shortDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", timeZone: "UTC" });
+const longDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+const localTime = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
 const decimals = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const integers = new Intl.NumberFormat("ru-RU");
 
@@ -47,7 +49,18 @@ export function dayLabel(number, compact = false) {
 }
 
 export function timeLabel(time) {
-  return new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" }).format(time);
+  return localTime.format(time);
+}
+
+export function dayTitle(number) {
+  return longDate.format(number * DAY);
+}
+
+export function remainingLabel(period, now) {
+  const minutes = Math.ceil(Math.max(0, period.end - now) / MINUTE);
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return hours ? `Осталось ${hours} ч ${rest} мин` : `Осталось ${rest} мин`;
 }
 
 export function minuteCount(period) {
@@ -78,7 +91,8 @@ export function valueLabel(period, now, mode, minute = false) {
   return `${integers.format(full)} из ${integers.format(Math.ceil(total / step))} ${minute ? "с" : "мин"}`;
 }
 
-export function rangeLabel(total, now, range, mode) {
+export function rangeLabel(range, now, mode) {
+  const {total} = range;
   const today = civilDay(now);
   const past = Math.max(0, Math.min(total, today - range.first));
   if (mode === "units") return `${integers.format(past)} из ${integers.format(total)} дн.`;

@@ -28,27 +28,32 @@ async function sync() {
 
 function readColors() {
   const style = getComputedStyle(document.documentElement);
-  colors = Object.fromEntries(["text", "muted", "edge", "grid-edge", "grid-current", "future", "past", "current", "sand", "grain", "glint"]
+  colors = Object.fromEntries(["text", "muted", "edge", "grid-edge", "grid-current", "future", "past", "current",
+    "minute-past", "minute-future", "sand", "grain", "glint"]
     .map(name => [name, style.getPropertyValue(`--${name}`).trim()]));
+}
+
+function parseSettings(value) {
+  if (!value) return null;
+  const first = parseDate(value.start), last = parseDate(value.end);
+  if (first === null || last === null || first > last) return null;
+  return {first, last, settings: {
+    start: value.start, end: value.end, display: value.display === "units" ? "units" : "percent",
+    view: value.view === "glass" ? "glass" : "grid"
+  }};
 }
 
 function readSettings() {
   try {
-    const loaded = JSON.parse(localStorage.getItem(storageKey));
-    if (loaded && parseDate(loaded.start) !== null && parseDate(loaded.end) !== null &&
-        loaded.start <= loaded.end) return loaded;
+    return parseSettings(JSON.parse(localStorage.getItem(storageKey)));
   } catch {
     // Settings can still be entered for the current session.
   }
   return null;
 }
 
-function apply(value) {
-  const first = parseDate(value.start), last = parseDate(value.end);
-  settings = {
-    start: value.start, end: value.end, display: value.display === "units" ? "units" : "percent",
-    view: value.view === "glass" ? "glass" : "grid"
-  };
+function apply({first, last, settings: next}) {
+  settings = next;
   const total = last - first + 1;
   const aspect = Math.max(.45, Math.min(3, camera.width / camera.height));
   if (!range || range.first !== first || range.last !== last) {
@@ -96,13 +101,13 @@ function showSettings() {
 form.addEventListener("submit", event => {
   event.preventDefault();
   const start = $("start").value, end = $("end").value;
-  const first = parseDate(start), last = parseDate(end);
-  if (first === null || last === null || last < first) {
+  const next = parseSettings({start, end, display: form.elements.display.value, view: form.elements.view.value});
+  if (!next) {
     $("form-error").textContent = "Последний день должен быть не раньше первого.";
     $("form-error").hidden = false;
     return;
   }
-  apply({start, end, display: form.elements.display.value, view: form.elements.view.value});
+  apply(next);
   dialog.close();
 });
 dialog.addEventListener("cancel", event => { if (!range) event.preventDefault(); });
@@ -216,7 +221,7 @@ function render() {
   const frame = sand && { key: sand.key, data: { ...sand.data, previous: sand.previous, blend } };
   activeGlass = painter({ctx, camera, range, now: time, colors, frame, mode: settings?.display});
   if (range && settings.view === "grid") {
-    $("summary").textContent = rangeLabel(range.total, time, range, settings.display);
+    $("summary").textContent = rangeLabel(range, time, settings.display);
     const target = hovered && !drag && !dialog.open ? targetAt(range, camera, camera.point(hovered.x, hovered.y)) : null;
     $("detail").hidden = !target;
     if (target) {
@@ -236,8 +241,9 @@ async function liveSand() {
   fetching = true;
   try {
     const response = await fetch(`/api/sand?start=${start}&end=${end}`);
-    if (response.ok && activeGlass?.start === start && activeGlass?.end === end) {
+    if (response.ok) {
       const data = await response.json();
+      if (activeGlass?.start !== start || activeGlass?.end !== end) return;
       const previous = !reduced.matches && sand?.key === key && (sand.data.moving || data.moving)
         ? new Map(sand.data.particles.map(particle => [particle[0], particle])) : null;
       const at = performance.now();

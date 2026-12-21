@@ -36,7 +36,7 @@ export class Camera {
 
   focus(world, scale, animated = true) {
     const screen = { x: this.width / 2, y: this.height / 2 };
-    this.#movement = { kind: "focus", scale, world, screen, from: this.point(screen.x, screen.y) };
+    this.#movement = { kind: "focus", scale, world, screen };
     if (!animated) {
       this.scale = scale;
       this.#anchor(world, screen);
@@ -59,12 +59,12 @@ export class Camera {
   advance(reducedMotion) {
     if (!this.#movement) return;
     const { kind, scale, world, screen } = this.#movement;
+    const center = this.point(screen.x, screen.y);
     const diff = Math.log(scale / this.scale);
     const done = reducedMotion || Math.abs(diff) < .004;
     this.scale = done ? scale : this.scale * Math.exp(diff * .25);
     if (kind === "focus" && !done) {
-      const current = this.point(screen.x, screen.y);
-      this.#anchor({x: current.x + (world.x - current.x) * .28, y: current.y + (world.y - current.y) * .28}, screen);
+      this.#anchor({x: center.x + (world.x - center.x) * .28, y: center.y + (world.y - center.y) * .28}, screen);
     } else {
       this.#anchor(world, screen);
     }

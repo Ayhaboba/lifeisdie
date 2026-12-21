@@ -66,5 +66,7 @@ test("all minute squares stay inside the same day and can be individually select
     const target = targetAt({first, last, total}, camera, {x: box.x + box.size / 2, y: box.y + box.size / 2});
     assert.equal(target.minute.number, index + 1);
   }
-  assert.equal(rangeLabel(total, day.start, {first, last}, "units"), "3 из 90 дн.");
+  assert.equal(layout.columns, 60);
+  assert.equal(layout.rows, 24);
+  assert.equal(rangeLabel({first, last, total}, day.start, "units"), "3 из 90 дн.");
 });
