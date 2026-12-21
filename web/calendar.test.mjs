@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { civilDay, dayPeriod, dayLabel, elapsed, minuteCount, minutePeriod, parseDate, progress, rangeLabel, valueLabel } from "./calendar.mjs";
+import { civilDay, dayPeriod, dayLabel, elapsed, minuteCount, minutePeriod, parseDate, percentageStep, rangeLabel, valueLabel } from "./calendar.mjs";
 import { minuteLayout, dayBox, minuteBox, targetAt } from "./renderer.mjs";
 import { Camera } from "./camera.mjs";
 
@@ -32,9 +32,18 @@ test("normal and daylight-saving days contain every real minute", () => {
 test("time progress tracks milliseconds and renders percentage or duration", () => {
   const period = {start: 10_000, end: 70_000};
   assert.equal(elapsed(period, 12_345), 2345);
-  assert.equal(progress(period, 70_100), 1);
+  assert.equal(percentageStep(period, 70_100), 10_000);
   assert.equal(valueLabel(period, 32_000, "percent", true), "36,66%");
   assert.equal(valueLabel(period, 32_000, "units", true), "22 из 60 с");
+});
+
+test("the hundredth displayed agrees with the exact animation threshold", () => {
+  const period = {start: 20_000, end: 10_020_000};
+  assert.equal(percentageStep(period, period.start + 2_986_999), 2986);
+  assert.equal(valueLabel(period, period.start + 2_986_999, "percent"), "29,86%");
+  assert.equal(percentageStep(period, period.start + 2_989_000), 2989);
+  const long = {start: 0, end: 315_537_811_200_000};
+  assert.equal(percentageStep(long, long.end - 1), 9999);
 });
 
 test("all minute squares stay inside the same day and can be individually selected", () => {

@@ -63,12 +63,14 @@ export function elapsed(period, now) {
   return Math.max(0, Math.min(period.end - period.start, now - period.start));
 }
 
-export function progress(period, now) {
-  return period.end > period.start ? elapsed(period, now) / (period.end - period.start) : Number(now >= period.end);
+export function percentageStep(period, now) {
+  const duration = period.end - period.start;
+  if (duration <= 0) return now >= period.end ? 10_000 : 0;
+  return Number(BigInt(Math.floor(elapsed(period, now))) * 10_000n / BigInt(duration));
 }
 
 export function valueLabel(period, now, mode, minute = false) {
-  if (mode === "percent") return `${decimals.format(Math.floor(progress(period, now) * 10_000) / 100)}%`;
+  if (mode === "percent") return `${decimals.format(percentageStep(period, now) / 100)}%`;
   const step = minute ? 1000 : MINUTE;
   const count = elapsed(period, now);
   const total = period.end - period.start;
@@ -80,8 +82,7 @@ export function rangeLabel(total, now, range, mode) {
   const today = civilDay(now);
   const past = Math.max(0, Math.min(total, today - range.first));
   if (mode === "units") return `${integers.format(past)} из ${integers.format(total)} дн.`;
-  const fraction = today >= range.first && today <= range.last ? progress(dayPeriod(today), now) : 0;
-  return `${decimals.format(Math.floor((past + fraction) / total * 10_000) / 100)}%`;
+  return valueLabel(range.period ?? {start: localStart(range.first), end: localStart(range.last + 1)}, now, "percent");
 }
 
 export function grainLabel(period, now) {

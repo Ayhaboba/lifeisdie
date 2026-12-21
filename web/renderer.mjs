@@ -1,4 +1,4 @@
-import { civilDay, dayLabel, dayPeriod, grainLabel, minuteCount, minutePeriod, progress, valueLabel } from "./calendar.mjs";
+import { civilDay, dayLabel, dayPeriod, grainLabel, minuteCount, minutePeriod, percentageStep, rangeLabel, valueLabel } from "./calendar.mjs";
 import { drawGlass } from "./glasses.mjs";
 
 const mono = 'ui-monospace, "DejaVu Sans Mono", monospace';
@@ -68,9 +68,9 @@ function tile(ctx, box, fill, colors, active) {
 }
 
 function sandTile(ctx, box, colors, period, now, frame, height, x, y) {
-  const active = now >= period.start && now < period.end;
+  const active = now >= period.start && now < period.end + 780;
   const sandFrame = frame?.key === `${period.start}:${period.end}` ? frame.data : null;
-  drawGlass(ctx, x, y, height, progress(period, now), colors, active ? sandFrame : null);
+  drawGlass(ctx, x, y, height, percentageStep(period, now) / 10_000, colors, active ? sandFrame : null);
   return active && x >= box.x && x <= box.x + box.size ? period : null;
 }
 
@@ -177,5 +177,25 @@ export function paint({ctx, camera, range, now, colors, frame, mode}) {
     }
   }
   return glass;
+}
+
+export function paintHourglass({ctx, camera, range, now, colors, frame, mode}) {
+  ctx.clearRect(0, 0, camera.width, camera.height);
+  if (!range) return null;
+  const side = Math.max(100, Math.min(650, camera.width - 26, camera.height - 26));
+  const box = {x: (camera.width - side) / 2, y: (camera.height - side) / 2, size: side};
+  ctx.beginPath();
+  ctx.roundRect(box.x, box.y, side, side, 12);
+  ctx.fillStyle = colors.future;
+  ctx.strokeStyle = colors.edge;
+  ctx.lineWidth = 1;
+  ctx.fill();
+  ctx.stroke();
+  const value = rangeLabel(range.total, now, range, mode);
+  ctx.textAlign = "center";
+  text(ctx, value, box.x + side / 2, box.y + side * .81, colors.text, Math.min(38, side * .084), side - 24);
+  text(ctx, grainLabel(range.period, now), box.x + side / 2, box.y + side * .92, colors.muted, 11, side - 24);
+  ctx.textAlign = "start";
+  return sandTile(ctx, box, colors, range.period, now, frame, side * .62, box.x + side * .5, box.y + side * .12);
 }
 

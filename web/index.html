@@ -12,6 +12,10 @@
   <header>
     <div class="summary"><strong id="range"></strong><span id="summary"></span></div>
     <nav aria-label="Управление холстом">
+      <div class="view-switch" role="group" aria-label="Вид">
+        <button id="view-grid" type="button" aria-pressed="true">Таблица</button>
+        <button id="view-glass" type="button" aria-pressed="false">Часы</button>
+      </div>
       <button id="whole" type="button">Весь диапазон</button>
       <button id="today" type="button">Сегодня</button>
       <button id="settings" class="gear" type="button" aria-label="Настройки" title="Настройки">⚙</button>
@@ -34,6 +38,11 @@
         <legend>Подпись заполнения</legend>
         <label><input type="radio" name="display" value="percent" checked> Проценты</label>
         <label><input type="radio" name="display" value="units"> Единицы времени</label>
+      </fieldset>
+      <fieldset>
+        <legend>Вид диапазона</legend>
+        <label><input type="radio" name="view" value="grid" checked> Таблица</label>
+        <label><input type="radio" name="view" value="glass"> Одни часы</label>
       </fieldset>
       <p id="form-error" role="alert" hidden></p>
       <div class="actions">

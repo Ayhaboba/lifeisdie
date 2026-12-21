@@ -1,6 +1,6 @@
-import { civilDay, dayLabel, dayPeriod, grainLabel, parseDate, rangeLabel, timeLabel, valueLabel } from "./calendar.mjs";
+import { civilDay, dayLabel, dayPeriod, grainLabel, parseDate, percentageStep, rangeLabel, timeLabel, valueLabel } from "./calendar.mjs";
 import { Camera } from "./camera.mjs";
-import { dayBox, paint, targetAt } from "./renderer.mjs";
+import { dayBox, paint, paintHourglass, targetAt } from "./renderer.mjs";
 
 const $ = id => document.getElementById(id);
 const canvas = $("grid"), ctx = canvas.getContext("2d");
@@ -28,7 +28,7 @@ async function sync() {
 
 function readColors() {
   const style = getComputedStyle(document.documentElement);
-  colors = Object.fromEntries(["text", "muted", "edge", "future", "past", "current", "sand", "grain"]
+  colors = Object.fromEntries(["text", "muted", "edge", "future", "past", "current", "sand", "grain", "glint"]
     .map(name => [name, style.getPropertyValue(`--${name}`).trim()]));
 }
 
@@ -45,11 +45,14 @@ function readSettings() {
 
 function apply(value) {
   const first = parseDate(value.start), last = parseDate(value.end);
-  settings = { start: value.start, end: value.end, display: value.display === "units" ? "units" : "percent" };
+  settings = {
+    start: value.start, end: value.end, display: value.display === "units" ? "units" : "percent",
+    view: value.view === "glass" ? "glass" : "grid"
+  };
   const total = last - first + 1;
   const aspect = Math.max(.45, Math.min(3, camera.width / camera.height));
   if (!range || range.first !== first || range.last !== last) {
-    range = {first, last, total};
+    range = {first, last, total, period: {start: dayPeriod(first).start, end: dayPeriod(last).end}};
     camera.columns = Math.min(total, Math.ceil(Math.sqrt(total * aspect)));
     camera.rows = Math.ceil(total / camera.columns);
     camera.overview(false);
@@ -58,6 +61,25 @@ function apply(value) {
   $("whole").disabled = false;
   const today = civilDay(now());
   $("today").disabled = today < first || today > last;
+  showView(settings.view);
+}
+
+function showView(view) {
+  if (!settings) return;
+  const glass = view === "glass";
+  settings.view = view;
+  canvas.dataset.view = view;
+  canvas.setAttribute("aria-label", glass ? "Песочные часы выбранного диапазона"
+    : "Холст дней. Колесо приближает, перетаскивание двигает холст.");
+  $("view-grid").setAttribute("aria-pressed", String(!glass));
+  $("view-glass").setAttribute("aria-pressed", String(glass));
+  $("view-grid").disabled = $("view-glass").disabled = false;
+  $("whole").hidden = $("today").hidden = $("summary").hidden = glass;
+  if (glass) {
+    hovered = drag = null;
+    $("pointer").hidden = $("detail").hidden = true;
+  }
+  try { localStorage.setItem(storageKey, JSON.stringify(settings)); } catch {}
   schedule();
 }
 
@@ -65,6 +87,7 @@ function showSettings() {
   $("start").value = settings?.start ?? "";
   $("end").value = settings?.end ?? "";
   form.elements.display.value = settings?.display ?? "percent";
+  form.elements.view.value = settings?.view ?? "grid";
   $("form-error").hidden = true;
   $("cancel").hidden = !settings;
   dialog.showModal();
@@ -79,13 +102,14 @@ form.addEventListener("submit", event => {
     $("form-error").hidden = false;
     return;
   }
-  apply({start, end, display: form.elements.display.value});
-  try { localStorage.setItem(storageKey, JSON.stringify(settings)); } catch {}
+  apply({start, end, display: form.elements.display.value, view: form.elements.view.value});
   dialog.close();
 });
 dialog.addEventListener("cancel", event => { if (!range) event.preventDefault(); });
 $("cancel").addEventListener("click", () => dialog.close());
 $("settings").addEventListener("click", showSettings);
+$("view-grid").addEventListener("click", () => showView("grid"));
+$("view-glass").addEventListener("click", () => showView("glass"));
 $("whole").addEventListener("click", () => { camera.overview(); schedule(); });
 $("today").addEventListener("click", goToday);
 
@@ -116,7 +140,7 @@ function local(event) {
 }
 
 function zoom(point, factor) {
-  if (!range) return;
+  if (!range || settings.view === "glass") return;
   camera.zoom(point.x, point.y, factor);
   schedule();
 }
@@ -128,19 +152,20 @@ canvas.addEventListener("wheel", event => {
 }, {passive: false});
 
 canvas.addEventListener("dblclick", event => {
-  if (!range) return;
+  if (!range || settings.view === "glass") return;
   const p = local(event);
   const target = targetAt(range, camera, camera.point(p.x, p.y));
   if (target) showBox(target.box);
 });
 
 canvas.addEventListener("pointerdown", event => {
-  if (!range || event.button !== 0 || !event.isPrimary) return;
+  if (!range || settings.view === "glass" || event.button !== 0 || !event.isPrimary) return;
   drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
   canvas.setPointerCapture(event.pointerId);
 });
 
 canvas.addEventListener("pointermove", event => {
+  if (settings?.view === "glass") return;
   const point = local(event);
   if (event.pointerType !== "touch") {
     hovered = point;
@@ -163,7 +188,7 @@ canvas.addEventListener("pointerleave", () => {
 });
 
 canvas.addEventListener("keydown", event => {
-  if (!range) return;
+  if (!range || settings.view === "glass") return;
   const center = {x: camera.width / 2, y: camera.height / 2};
   const action = {
     "+": () => zoom(center, 1.65), "=": () => zoom(center, 1.65), "-": () => zoom(center, 1 / 1.65),
@@ -186,8 +211,9 @@ function render() {
   pending = false;
   camera.advance(reduced.matches);
   const time = now();
-  activeGlass = paint({ctx, camera, range, now: time, colors, frame: sand, mode: settings?.display});
-  if (range) {
+  const painter = settings?.view === "glass" ? paintHourglass : paint;
+  activeGlass = painter({ctx, camera, range, now: time, colors, frame: sand, mode: settings?.display});
+  if (range && settings.view === "grid") {
     $("summary").textContent = rangeLabel(range.total, time, range, settings.display);
     const target = hovered && !drag && !dialog.open ? targetAt(range, camera, camera.point(hovered.x, hovered.y)) : null;
     $("detail").hidden = !target;
@@ -204,6 +230,7 @@ async function liveSand() {
   if (!activeGlass || fetching || document.hidden || dialog.open || reduced.matches) return;
   const {start, end} = activeGlass;
   const key = `${start}:${end}`;
+  if (sand?.key === key && sand.data.step === percentageStep(activeGlass, now()) && !sand.data.falling.length) return;
   fetching = true;
   try {
     const response = await fetch(`/api/sand?start=${start}&end=${end}`);
@@ -225,7 +252,7 @@ theme.addEventListener("change", () => {readColors(); schedule();});
 const saved = readSettings();
 if (saved) apply(saved);
 else {
-  $("whole").disabled = $("today").disabled = true;
+  $("whole").disabled = $("today").disabled = $("view-grid").disabled = $("view-glass").disabled = true;
   showSettings();
 }
 sync().then(schedule);

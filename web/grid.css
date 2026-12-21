@@ -9,6 +9,7 @@
   --current: #f0dfc7;
   --sand: #957553;
   --grain: #bc996b;
+  --glint: #e4c69e;
   --cursor: #777773;
   font: 14px/1.45 Inter, "Segoe UI", "DejaVu Sans", sans-serif;
   background: var(--surface);
@@ -26,6 +27,7 @@
     --current: #332b20;
     --sand: #d3ae7d;
     --grain: #a9865e;
+    --glint: #ead2ae;
     --cursor: #b1aea6;
   }
 }
@@ -41,9 +43,13 @@ header { min-height: 60px; display: flex; justify-content: space-between; align-
 .summary { gap: 5px 14px; }
 #summary { color: var(--muted); font-variant-numeric: tabular-nums; }
 .gear { width: 35px; height: 35px; display: grid; place-items: center; padding: 0; border: 1px solid var(--edge); border-radius: 50%; font-size: 19px; line-height: 1; }
+.view-switch { display: flex; padding: 2px; border: 1px solid var(--edge); border-radius: 20px; }
+.view-switch button { padding: 4px 9px; border-radius: 16px; }
+.view-switch button[aria-pressed=true] { background: var(--current); color: var(--text); }
 main { position: relative; min-height: 0; }
 #grid { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
 @media (pointer: fine) { #grid { cursor: none; } }
+@media (pointer: fine) { #grid[data-view=glass] { cursor: default; } }
 #pointer { position: fixed; top: 0; left: 0; width: 5px; height: 5px; border-radius: 50%; background: var(--cursor); pointer-events: none; }
 #detail { position: absolute; top: 10px; left: 14px; padding: 5px 8px; background: var(--surface); color: var(--text); border: 1px solid var(--edge); pointer-events: none; font-size: 12px; }
 dialog { border: 1px solid var(--edge); border-radius: 16px; background: var(--surface); color: var(--text); width: min(460px, calc(100% - 24px)); padding: 24px; }

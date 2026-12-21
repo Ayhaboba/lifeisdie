@@ -44,8 +44,8 @@ async fn sand_frame(Query(period): Query<Period>) -> Result<impl IntoResponse, S
     let duration = period.end.checked_sub(period.start).filter(|&ms| ms > 0)
         .ok_or(StatusCode::BAD_REQUEST)? as u64;
     let now = unix_ms();
-    let elapsed = (i128::from(now) - i128::from(period.start)).clamp(0, i128::from(duration)) as u64;
-    Ok((no_cache(), Json(sand::frame(elapsed, duration, now))))
+    let age = (i128::from(now) - i128::from(period.start)).max(0) as u64;
+    Ok((no_cache(), Json(sand::frame(age, duration))))
 }
 
 async fn index() -> Html<&'static str> {
