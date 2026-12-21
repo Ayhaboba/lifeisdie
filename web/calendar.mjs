@@ -6,8 +6,6 @@ const Calendar = (() => {
   const shortDay = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" });
   const longDay = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" });
   const monthName = new Intl.DateTimeFormat("ru-RU", { month: "long" });
-  const shortClock = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  const longClock = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const pad = number => String(number).padStart(2, "0");
 
   function midnight(year, month = 0, day = 1) {
@@ -69,7 +67,7 @@ const Calendar = (() => {
     }
   }
 
-  function title(unit, left, right, compact = false) {
+  function title(unit, left, right, ordinal, compact = false) {
     const date = new Date(left);
     switch (unit) {
       case 0:
@@ -80,15 +78,15 @@ const Calendar = (() => {
         return month[0].toUpperCase() + month.slice(1);
       }
       case 4: return compact ? shortDay.format(date).replace(/\.$/, "") : longDay.format(date);
-      case 5: return shortClock.format(date);
-      case 6: return compact ? pad(date.getMinutes()) : shortClock.format(date);
-      case 7: return compact ? pad(date.getSeconds()) : longClock.format(date);
+      case 5: return compact ? pad(ordinal) : `${ordinal}-й час`;
+      case 6: return compact ? pad(ordinal) : `${ordinal}-я минута`;
+      case 7: return compact ? pad(ordinal) : `${ordinal}-я секунда`;
     }
   }
 
-  function span(unit, left, right) {
-    const label = title(unit, left, right);
-    const compact = title(unit, left, right, true);
+  function span(unit, left, right, ordinal) {
+    const label = title(unit, left, right, ordinal);
+    const compact = title(unit, left, right, ordinal, true);
     return { unit, left, right, label, compact };
   }
 
@@ -99,7 +97,7 @@ const Calendar = (() => {
     let left = parent.left;
     while (left < parent.right) {
       const right = Math.min(parent.right, end(unit, start(unit, left)));
-      items.push(span(unit, left, right));
+      items.push(span(unit, left, right, items.length + 1));
       left = right;
     }
     return items;

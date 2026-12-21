@@ -23,7 +23,8 @@ function border(ctx, box, color, width, gap, ratio) {
 function labelTile(ctx, item, box, state, isActive, viewport, colors) {
   if (box.width < 27 || box.height < 24 || box.x + 9 > viewport.width || box.y + 10 > viewport.height) return;
   const fontSize = isActive ? 15 : box.width < 45 ? 9 : box.width < 58 ? 10 : 12;
-  const label = isActive ? `${Calendar.scaleNames[item.unit]}  ·  ${item.label}` : item.compact;
+  const label = !isActive ? item.compact : item.unit >= 5
+    ? item.label : `${Calendar.scaleNames[item.unit]}  ·  ${item.label}`;
   ctx.font = `${isActive || state === "current" ? "600" : "400"} ${fontSize}px "IBM Plex Mono", "DejaVu Sans Mono", monospace`;
   ctx.fillStyle = isActive || state === "current" ? colors.text : colors.secondary;
   ctx.textBaseline = "top";
