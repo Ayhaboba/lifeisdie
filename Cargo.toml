@@ -5,5 +5,12 @@ edition = "2024"
 
 [dependencies]
 axum = "0.8"
+rapier2d = "0.33"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+
+[profile.dev.package.rapier2d]
+opt-level = 2
+
+[profile.dev.package.parry2d]
+opt-level = 2

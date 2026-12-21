@@ -3,12 +3,13 @@ mod sand;
 use std::{
     env,
     net::{Ipv4Addr, SocketAddr},
+    sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use axum::{
     Json, Router,
-    extract::Query,
+    extract::{Query, State},
     http::{HeaderMap, StatusCode},
     response::{Html, IntoResponse},
     routing::get,
@@ -40,12 +41,16 @@ async fn clock() -> impl IntoResponse {
     (no_cache(), Json(Clock { unix_ms: unix_ms() }))
 }
 
-async fn sand_frame(Query(period): Query<Period>) -> Result<impl IntoResponse, StatusCode> {
+async fn sand_frame(State(scenes): State<Arc<Mutex<sand::Scenes>>>, Query(period): Query<Period>) -> Result<impl IntoResponse, StatusCode> {
     let duration = period.end.checked_sub(period.start).filter(|&ms| ms > 0)
         .ok_or(StatusCode::BAD_REQUEST)? as u64;
     let now = unix_ms();
     let age = (i128::from(now) - i128::from(period.start)).max(0) as u64;
-    Ok((no_cache(), Json(sand::frame(age, duration))))
+    let frame = tokio::task::spawn_blocking(move || {
+        let mut scenes = scenes.lock().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        Ok::<_, StatusCode>(scenes.frame(period.start, period.end, age, duration))
+    }).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+    Ok((no_cache(), Json(frame)))
 }
 
 async fn index() -> Html<&'static str> {
@@ -61,7 +66,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = Router::new()
         .route("/", get(index))
         .route("/api/clock", get(clock))
-        .route("/api/sand", get(sand_frame));
+        .route("/api/sand", get(sand_frame))
+        .with_state(Arc::new(Mutex::new(sand::Scenes::default())));
     for (path, body) in [
         ("/grid.mjs", include_str!("../web/grid.mjs")),
         ("/calendar.mjs", include_str!("../web/calendar.mjs")),

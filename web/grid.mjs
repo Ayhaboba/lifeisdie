@@ -212,7 +212,9 @@ function render() {
   camera.advance(reduced.matches);
   const time = now();
   const painter = settings?.view === "glass" ? paintHourglass : paint;
-  activeGlass = painter({ctx, camera, range, now: time, colors, frame: sand, mode: settings?.display});
+  const blend = sand?.previous ? Math.min(1, (performance.now() - sand.at) / sand.interval) : 1;
+  const frame = sand && { key: sand.key, data: { ...sand.data, previous: sand.previous, blend } };
+  activeGlass = painter({ctx, camera, range, now: time, colors, frame, mode: settings?.display});
   if (range && settings.view === "grid") {
     $("summary").textContent = rangeLabel(range.total, time, range, settings.display);
     const target = hovered && !drag && !dialog.open ? targetAt(range, camera, camera.point(hovered.x, hovered.y)) : null;
@@ -223,19 +225,23 @@ function render() {
       $("detail").textContent = `${title} · ${valueLabel(period, time, settings.display, Boolean(target.minute))} · ${grainLabel(period, time)}`;
     }
   }
-  if (camera.moving) schedule();
+  if (camera.moving || (activeGlass && blend < 1)) schedule();
 }
 
 async function liveSand() {
   if (!activeGlass || fetching || document.hidden || dialog.open || reduced.matches) return;
   const {start, end} = activeGlass;
   const key = `${start}:${end}`;
-  if (sand?.key === key && sand.data.step === percentageStep(activeGlass, now()) && !sand.data.falling.length) return;
+  if (sand?.key === key && sand.data.step === percentageStep(activeGlass, now()) && !sand.data.moving) return;
   fetching = true;
   try {
     const response = await fetch(`/api/sand?start=${start}&end=${end}`);
     if (response.ok && activeGlass?.start === start && activeGlass?.end === end) {
-      sand = {key, data: await response.json()};
+      const data = await response.json();
+      const previous = !reduced.matches && sand?.key === key && (sand.data.moving || data.moving)
+        ? new Map(sand.data.particles.map(particle => [particle[0], particle])) : null;
+      const at = performance.now();
+      sand = {key, data, previous, at, interval: previous ? Math.max(25, Math.min(90, at - sand.at)) : 1};
       schedule();
     }
   } catch {
@@ -258,4 +264,4 @@ else {
 sync().then(schedule);
 setInterval(sync, 30_000);
 setInterval(schedule, 300);
-setInterval(liveSand, 75);
+setInterval(liveSand, 50);
