@@ -31,7 +31,7 @@ async function sync() {
 function readColors() {
   const style = getComputedStyle(document.documentElement);
   colors = Object.fromEntries(["text", "muted", "edge", "grid-edge", "grid-current", "future", "past", "current",
-    "minute-past", "minute-future", "sand", "grain", "glint"]
+    "minute-past", "minute-future", "sand", "glass-edge", "glint"]
     .map(name => [name, style.getPropertyValue(`--${name}`).trim()]));
 }
 

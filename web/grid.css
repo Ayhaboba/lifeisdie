@@ -13,7 +13,7 @@
   --minute-past: #8c8070;
   --minute-future: #d7d2c7;
   --sand: #8e6640;
-  --grain: #bea077;
+  --glass-edge: #a29786;
   --glint: #e8c99e;
   --cursor: #615e56;
   font: 14px/1.45 Inter, "Segoe UI", "DejaVu Sans", sans-serif;
@@ -37,7 +37,7 @@
     --minute-past: #a19683;
     --minute-future: #615747;
     --sand: #d3ae7d;
-    --grain: #bc9868;
+    --glass-edge: #9c8b73;
     --glint: #ead2ae;
     --cursor: #c5bfb3;
   }
