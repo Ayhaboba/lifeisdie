@@ -89,7 +89,9 @@ header {
 .view-switch button[aria-pressed=true] { background: var(--past); color: var(--text); }
 
 main { position: relative; min-height: 0; }
-#grid { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+#grid, #sand { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#grid { touch-action: none; }
+#sand { pointer-events: none; }
 @media (pointer: fine) {
   #grid { cursor: none; }
   #grid[data-view=glass] { cursor: default; }

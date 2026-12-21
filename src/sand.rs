@@ -10,7 +10,7 @@ const NECK_HEIGHT: f32 = 4.0;
 const RADIUS: f32 = 0.48;
 const DUST_RADIUS: f32 = 0.22;
 const OUTLET: f32 = -NECK_HEIGHT + 0.75;
-const DT_MS: u64 = 8;
+const DT_MS: u64 = 12;
 const STEPS: u64 = 10_000;
 
 static PACKING: LazyLock<Vec<Vector>> = LazyLock::new(|| {
@@ -69,7 +69,7 @@ struct Scene {
 
 impl Scene {
     fn new(age: u64, duration: u64) -> Self {
-        let time = age.saturating_sub(420) / DT_MS * DT_MS;
+        let time = age.saturating_sub(160) / DT_MS * DT_MS;
         let step = step_at(time, duration);
         let mut world = PhysicsWorld::new();
         world.gravity = Vector::new(0.0, 340.0);

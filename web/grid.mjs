@@ -1,18 +1,19 @@
-import { civilDay, dayLabel, dayPeriod, grainLabel, parseDate, percentageStep, rangeLabel, timeLabel, valueLabel } from "./calendar.mjs";
+import { civilDay, dayLabel, dayPeriod, grainLabel, parseDate, percentageStep, rangeLabel, timeLabel } from "./calendar.mjs";
 import { Camera } from "./camera.mjs";
-import { dayBox, paint, paintHourglass, targetAt } from "./renderer.mjs";
+import { dayBox, detailLabel, detailTitle, paint, paintHourglass, paintSand, targetAt } from "./renderer.mjs";
 
 const $ = id => document.getElementById(id);
 const canvas = $("grid"), ctx = canvas.getContext("2d");
+const sandCanvas = $("sand"), sandCtx = sandCanvas.getContext("2d");
 const dialog = $("settings-dialog"), form = $("settings-form");
 const camera = new Camera();
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const theme = matchMedia("(prefers-color-scheme: dark)");
 const storageKey = "lifeisdie.days.v1";
-let settings = null, range = null, pending = false, colors, hovered, drag;
+let settings = null, range = null, pending = false, dirty = true, colors, hovered, drag;
 let selectedMinute = null;
 let clock = { value: Date.now(), at: performance.now() };
-let activeGlass = null, sand = null, fetching = false;
+let glass = null, lastGlass = null, activeGlass = null, sand = null;
 
 function now() { return Math.floor(clock.value + performance.now() - clock.at); }
 
@@ -123,9 +124,9 @@ $("today").addEventListener("click", goToday);
 function resize() {
   const width = canvas.clientWidth, height = canvas.clientHeight;
   const ratio = Math.min(2, devicePixelRatio || 1);
-  canvas.width = Math.round(width * ratio);
-  canvas.height = Math.round(height * ratio);
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  canvas.width = sandCanvas.width = Math.round(width * ratio);
+  canvas.height = sandCanvas.height = Math.round(height * ratio);
+  for (const context of [ctx, sandCtx]) context.setTransform(ratio, 0, 0, ratio, 0, 0);
   camera.resize(width, height);
   schedule();
 }
@@ -175,7 +176,13 @@ canvas.addEventListener("dblclick", event => {
   const minute = target.minute;
   const followsNow = minute && time >= minute.start && time < minute.end;
   selectedMinute = minute && !followsNow ? {day: target.day.number, index: minute.number - 1} : null;
-  showDay(target.day.number);
+  if (!target.depth) {
+    showDay(target.day.number);
+    return;
+  }
+  const {x, y, size} = target.box;
+  camera.focus({x: x + size / 2, y: y + size / 2}, Math.min(camera.maximum, camera.dayScale / size));
+  schedule();
 });
 
 canvas.addEventListener("pointerdown", event => {
@@ -196,8 +203,10 @@ canvas.addEventListener("pointermove", event => {
     camera.pan(event.clientX - drag.x, event.clientY - drag.y);
     drag.x = event.clientX;
     drag.y = event.clientY;
+    schedule();
+  } else {
+    updateSummary(now());
   }
-  schedule();
 });
 
 canvas.addEventListener("lostpointercapture", () => { drag = null; });
@@ -222,6 +231,11 @@ canvas.addEventListener("keydown", event => {
 });
 
 function schedule() {
+  dirty = true;
+  requestFrame();
+}
+
+function requestFrame() {
   if (pending) return;
   pending = true;
   requestAnimationFrame(render);
@@ -229,47 +243,80 @@ function schedule() {
 
 function render() {
   pending = false;
-  camera.advance(reduced.matches);
   const time = now();
-  const painter = settings?.view === "glass" ? paintHourglass : paint;
+  if (dirty || camera.moving) {
+    dirty = false;
+    camera.advance(reduced.matches);
+    const painter = settings?.view === "glass" ? paintHourglass : paint;
+    glass = painter({ctx, camera, range, now: time, colors, mode: settings?.display, selectedMinute});
+    const period = glass?.period;
+    activeGlass = period && period.end - period.start >= 10_000 && time >= period.start && time < period.end + 1_500 ? period : null;
+    updateSummary(time);
+  }
+  if (lastGlass) {
+    const {x, y, height} = lastGlass;
+    sandCtx.clearRect(x - height * .32 - 3, y - 3, height * .64 + 6, height + 6);
+  }
   const blend = sand?.previous ? Math.min(1, (performance.now() - sand.at) / sand.interval) : 1;
-  const frame = sand && { key: sand.key, data: { ...sand.data, previous: sand.previous, blend } };
-  activeGlass = painter({ctx, camera, range, now: time, colors, frame, mode: settings?.display, selectedMinute});
+  const frame = activeGlass && sand && {key: sand.key, data: {...sand.data, previous: sand.previous, blend}};
+  if (glass) paintSand(sandCtx, glass, time, colors, frame);
+  lastGlass = glass;
+  if (camera.moving || (activeGlass && blend < 1)) requestFrame();
+}
+
+function updateSummary(time) {
   if (range && settings.view === "grid") {
     $("summary").textContent = rangeLabel(range, time, settings.display);
     const target = hovered && !drag && !dialog.open ? targetAt(range, camera, camera.point(hovered.x, hovered.y)) : null;
     $("detail").hidden = !target;
     if (target) {
-      const period = target.minute ?? target.day;
-      const title = target.minute ? `${dayLabel(target.day.number)} · ${timeLabel(period.start)}` : dayLabel(target.day.number);
-      $("detail").textContent = `${title} · ${valueLabel(period, time, settings.display, Boolean(target.minute))} · ${grainLabel(period, time)}`;
+      const {day, period, minute, depth} = target;
+      const parts = [dayLabel(day.number)];
+      if (minute) parts.push(timeLabel(minute.start));
+      if (depth > 1) parts.push(detailTitle(period, depth));
+      parts.push(detailLabel(period, time, settings.display, depth));
+      if (depth < 2 || settings.display === "percent") parts.push(grainLabel(period, time));
+      $("detail").textContent = parts.join(" · ");
     }
   }
-  if (camera.moving || (activeGlass && blend < 1)) schedule();
 }
 
-async function liveSand() {
-  if (!activeGlass || fetching || document.hidden || dialog.open || reduced.matches) return;
+async function fetchSand() {
+  if (!activeGlass || document.hidden || dialog.open || reduced.matches) return;
   const {start, end} = activeGlass;
   const key = `${start}:${end}`;
   if (sand?.key === key && sand.data.step === percentageStep(activeGlass, now()) && !sand.data.moving) return;
-  fetching = true;
   try {
     const response = await fetch(`/api/sand?start=${start}&end=${end}`);
     if (response.ok) {
       const data = await response.json();
       if (activeGlass?.start !== start || activeGlass?.end !== end) return;
-      const previous = !reduced.matches && sand?.key === key && (sand.data.moving || data.moving)
-        ? new Map(sand.data.particles.map(particle => [particle[0], particle])) : null;
       const at = performance.now();
-      sand = {key, data, previous, at, interval: previous ? Math.max(25, Math.min(90, at - sand.at)) : 1};
-      schedule();
+      const previous = sand?.key === key && (sand.data.moving || data.moving) ? displayedParticles(sand, at) : null;
+      const interval = previous ? Math.max(25, Math.min(200, at - sand.at)) : 1;
+      sand = {key, data, previous, at, interval};
+      requestFrame();
     }
   } catch {
     sand = null;
-  } finally {
-    fetching = false;
   }
+}
+
+function displayedParticles({data, previous, at, interval}, time) {
+  const blend = previous ? Math.min(1, (time - at) / interval) : 1;
+  return new Map(data.particles.map(particle => {
+    const [id, x, y, radius] = particle;
+    const old = previous?.get(id);
+    if (!old || blend === 1) return [id, particle];
+    return [id, [id, old[1] + (x - old[1]) * blend, old[2] + (y - old[2]) * blend, radius]];
+  }));
+}
+
+async function liveSand() {
+  const start = performance.now();
+  await fetchSand();
+  const delay = activeGlass ? 1000 / 30 - (performance.now() - start) : 100;
+  setTimeout(liveSand, Math.max(8, delay));
 }
 
 readColors();
@@ -285,4 +332,4 @@ else {
 sync().then(schedule);
 setInterval(sync, 30_000);
 setInterval(schedule, 300);
-setInterval(liveSand, 50);
+liveSand();

@@ -39,7 +39,7 @@ const pile = chamber.slice().sort((a, b) => {
   return score(a) - score(b) || a % WIDTH - b % WIDTH;
 });
 
-function drawPile(ctx, surface, indexes, x, y, unit, reverse, colors) {
+function drawPile(ctx, surface, indexes, x, y, unit, reverse, colors, stride) {
   ctx.fillStyle = colors.sand;
   ctx.fill(surface);
   if (unit < 1.5) return;
@@ -48,7 +48,8 @@ function drawPile(ctx, surface, indexes, x, y, unit, reverse, colors) {
   ctx.fillStyle = colors.glint;
   ctx.globalAlpha *= .48;
   ctx.beginPath();
-  for (const index of indexes) {
+  for (let position = 0; position < indexes.length; position += stride) {
+    const index = indexes[position];
     const column = index % WIDTH, row = Math.floor(index / WIDTH);
     for (let i = 0; i < (unit > 3.2 ? 3 : 1); i++) {
       const hash = (index * 37 + i * 41 + 17) % 97;
@@ -63,12 +64,13 @@ function drawPile(ctx, surface, indexes, x, y, unit, reverse, colors) {
   ctx.restore();
 }
 
-function drawParticles(ctx, frame, x, floorTop, unit, colors) {
+function drawParticles(ctx, frame, x, floorTop, unit, colors, pileTop = null) {
   // The coordinates come from Rapier's dynamic bodies, including bodies
   // constrained by the glass and by grains that have already landed.
   const paths = [new Path2D(), new Path2D(), new Path2D()];
   const { particles, previous, blend = 1 } = frame;
   particles.forEach(([id, px, py, radius]) => {
+    if (pileTop !== null && radius >= .3 && (py < -4 || py > pileTop - radius)) return;
     const prior = previous?.get(id);
     const sx = prior ? prior[1] + (px - prior[1]) * blend : px;
     const sy = prior ? prior[2] + (py - prior[2]) * blend : py;
@@ -101,9 +103,11 @@ export function drawGlass(ctx, x, y, height, fraction, colors, frame) {
   outline.closePath();
   ctx.save();
   ctx.clip(outline);
-  if (frame) {
+  const compact = height < 145;
+  if (frame && !compact) {
     drawParticles(ctx, frame, x, stem + 4 * unit, unit, colors);
   } else {
+    const stride = compact ? 5 : 1;
     const upperFraction = 1 - fraction;
     const lowerFraction = fraction;
     if (upperFraction > 0) {
@@ -111,11 +115,11 @@ export function drawGlass(ctx, x, y, height, fraction, colors, frame) {
       const area = new Path2D();
       area.rect(x0 - unit, stem - depth, (WIDTH + 2) * unit, depth);
       const texture = chamber.slice(0, Math.ceil(chamber.length * upperFraction));
-      drawPile(ctx, area, texture, x0, y, unit, true, colors);
+      drawPile(ctx, area, texture, x0, y, unit, true, colors, stride);
     }
+    const peak = lowerFraction > 0 ? lowerPeak(lowerFraction) : HEIGHT;
     if (lowerFraction > 0) {
       const floorTop = stem + 4 * unit;
-      const peak = lowerPeak(lowerFraction);
       const area = new Path2D();
       const margin = (WIDTH / 2 + 1) * unit;
       const edgeY = floorTop + peak * unit + SLOPE * margin;
@@ -131,9 +135,10 @@ export function drawGlass(ctx, x, y, height, fraction, colors, frame) {
       ctx.rect(x0 - unit, floorTop, (WIDTH + 2) * unit, HEIGHT * unit);
       ctx.clip();
       const texture = pile.slice(0, Math.ceil(chamber.length * lowerFraction));
-      drawPile(ctx, area, texture, x0, floorTop, unit, false, colors);
+      drawPile(ctx, area, texture, x0, floorTop, unit, false, colors, stride);
       ctx.restore();
     }
+    if (frame) drawParticles(ctx, frame, x, stem + 4 * unit, unit, colors, peak);
   }
   ctx.restore();
   ctx.strokeStyle = colors.edge;

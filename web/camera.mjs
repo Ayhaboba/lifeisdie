@@ -28,6 +28,8 @@ export class Camera {
     return Math.max(this.minimum, Math.min(this.width, this.height) * .87);
   }
 
+  get maximum() { return this.dayScale * 40_000; }
+
   point(x, y) { return {x: (x - this.x) / this.scale, y: (y - this.y) / this.scale}; }
 
   project(box) {
@@ -50,7 +52,7 @@ export class Camera {
 
   zoom(x, y, factor) {
     const previous = this.#movement?.kind === "zoom" ? this.#movement.scale : this.scale;
-    const scale = Math.min(this.dayScale, Math.max(this.minimum, previous * factor));
+    const scale = Math.min(this.maximum, Math.max(this.minimum, previous * factor));
     this.#movement = { kind: "zoom", scale, world: this.point(x, y), screen: {x, y} };
   }
 
