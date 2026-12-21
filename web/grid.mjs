@@ -1,234 +1,234 @@
-import Calendar from "./calendar.mjs";
+import { civilDay, dayLabel, dayPeriod, grainLabel, parseDate, rangeLabel, timeLabel, valueLabel } from "./calendar.mjs";
 import { Camera } from "./camera.mjs";
-import { ancestors, atTime, childrenOf, contains, makeRoot } from "./layout.mjs";
-import { paintGrid } from "./renderer.mjs";
-import { transitions } from "./transitions.mjs";
+import { dayBox, paint, targetAt } from "./renderer.mjs";
 
-const canvas = document.getElementById("grid");
-const ctx = canvas.getContext("2d");
-const pointer = document.getElementById("pointer");
-const pathElement = document.getElementById("path");
-const scaleElement = document.getElementById("scale");
-const themes = matchMedia("(prefers-color-scheme: dark)");
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const query = new URLSearchParams(location.search);
-const borderMode = ["lines", "gaps", "outline"].includes(query.get("grid")) ? query.get("grid") : "gaps";
-const transition = transitions.includes(query.get("transition")) ? query.get("transition") : "reveal";
-
-if (["light", "dark"].includes(query.get("theme"))) {
-  document.documentElement.dataset.theme = query.get("theme");
-}
-
+const $ = id => document.getElementById(id);
+const canvas = $("grid"), ctx = canvas.getContext("2d");
+const dialog = $("settings-dialog"), form = $("settings-form");
 const camera = new Camera();
-let root, grab, active, entering, gesture, hits;
-let panned = false;
-let ratio = 1, colors, currentPathKey = "", framePending = false;
-let clock = { monotonic: performance.now(), unix: Date.now() };
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const theme = matchMedia("(prefers-color-scheme: dark)");
+const storageKey = "lifeisdie.days.v1";
+let settings = null, range = null, pending = false, colors, hovered, drag;
+let clock = { value: Date.now(), at: performance.now() };
+let activeGlass = null, sand = null, fetching = false;
 
-function now() {
-  return Math.round(clock.unix + performance.now() - clock.monotonic);
-}
+function now() { return Math.floor(clock.value + performance.now() - clock.at); }
 
-async function syncClock() {
+async function sync() {
+  const at = performance.now();
   try {
-    const before = performance.now();
-    const response = await fetch("/api/clock", { cache: "no-store" });
-    if (!response.ok) throw new Error("Clock request failed");
-    const { unix_ms: unix } = await response.json();
-    if (!Number.isSafeInteger(unix)) throw new Error("Invalid clock response");
-    clock = { unix, monotonic: (before + performance.now()) / 2 };
-    document.getElementById("clock-warning").hidden = true;
+    const response = await fetch("/api/clock");
+    const {unix_ms: value} = await response.json();
+    if (Number.isSafeInteger(value)) clock = {value, at: (at + performance.now()) / 2};
   } catch {
-    document.getElementById("clock-warning").hidden = false;
+    // The local clock keeps the display available while the server reconnects.
   }
 }
 
 function readColors() {
   const style = getComputedStyle(document.documentElement);
-  colors = Object.fromEntries(["text", "secondary", "grid", "group", "inner", "past", "current"]
+  colors = Object.fromEntries(["text", "muted", "edge", "future", "past", "current", "sand", "grain"]
     .map(name => [name, style.getPropertyValue(`--${name}`).trim()]));
 }
 
-function resize() {
-  const initialized = camera.width > 0;
-  camera.resize(canvas.clientWidth, canvas.clientHeight);
-  ratio = Math.min(2, devicePixelRatio || 1);
-  canvas.width = Math.round(camera.width * ratio);
-  canvas.height = Math.round(camera.height * ratio);
-  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  if (!initialized) focus(atTime(root, 4, now()), false);
-  else if (entering || gesture) focus(entering ?? active, false);
-  requestFrame();
-}
-
-function focus(item, animate = true) {
-  gesture = null;
-  panned = false;
-  const animated = animate && !reducedMotion.matches;
-  entering = animated ? item : null;
-  if (!animated) active = item;
-  camera.focus(item, performance.now(), animated);
-  requestFrame();
-}
-
-function zoomAt(x, y, delta) {
-  if (!active) return;
-  if (entering) {
-    active = entering;
-    entering = null;
+function readSettings() {
+  try {
+    const loaded = JSON.parse(localStorage.getItem(storageKey));
+    if (loaded && parseDate(loaded.start) !== null && parseDate(loaded.end) !== null &&
+        loaded.start <= loaded.end) return loaded;
+  } catch {
+    // Settings can still be entered for the current session.
   }
-  const previous = gesture?.amount ?? 0;
-  const amount = Math.max(-.72, Math.min(.72, previous + delta));
-  gesture = { amount, anchor: camera.worldAt(x, y), lastEvent: performance.now() };
-  camera.zoomAt(x, y, amount - previous, atTime(root, 7, now()));
-  requestFrame();
+  return null;
 }
 
-function pan(dx, dy) {
-  if (entering) active = entering;
-  entering = gesture = null;
-  panned = true;
-  camera.pan(dx, dy);
-  requestFrame();
-}
-
-function periodUnder(point) {
-  let current = root;
-  while (current.unit < active.unit) {
-    const child = childrenOf(current).find(item => contains(item, point));
-    if (!child) break;
-    current = child;
+function apply(value) {
+  const first = parseDate(value.start), last = parseDate(value.end);
+  settings = { start: value.start, end: value.end, display: value.display === "units" ? "units" : "percent" };
+  const total = last - first + 1;
+  const aspect = Math.max(.45, Math.min(3, camera.width / camera.height));
+  if (!range || range.first !== first || range.last !== last) {
+    range = {first, last, total};
+    camera.columns = Math.min(total, Math.ceil(Math.sqrt(total * aspect)));
+    camera.rows = Math.ceil(total / camera.columns);
+    camera.overview(false);
   }
-  return current.unit === active.unit ? current : active;
+  $("range").textContent = first === last ? dayLabel(first) : `${dayLabel(first)} — ${dayLabel(last)}`;
+  $("whole").disabled = false;
+  const today = civilDay(now());
+  $("today").disabled = today < first || today > last;
+  schedule();
 }
 
-function finishGesture() {
-  const { amount, anchor } = gesture;
-  const period = periodUnder(anchor);
-  if (amount < -.19) focus(period.parent ?? period);
-  else if (amount > .19) focus(childrenOf(period).find(item => contains(item, anchor)) ?? period);
-  else focus(active);
+function showSettings() {
+  $("start").value = settings?.start ?? "";
+  $("end").value = settings?.end ?? "";
+  form.elements.display.value = settings?.display ?? "percent";
+  $("form-error").hidden = true;
+  $("cancel").hidden = !settings;
+  dialog.showModal();
 }
 
-function paintPath(item) {
-  const path = ancestors(item);
-  const key = path.map(entry => entry.left + "/" + entry.unit).join(":");
-  if (key === currentPathKey) return;
-  currentPathKey = key;
-  pathElement.replaceChildren();
-  for (const [index, entry] of path.entries()) {
-    if (index) {
-      const separator = document.createElement("span");
-      separator.textContent = "/";
-      separator.setAttribute("aria-hidden", "true");
-      pathElement.append(separator);
-    }
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = entry.label;
-    button.title = Calendar.scaleNames[entry.unit];
-    if (entry === item) button.setAttribute("aria-current", "true");
-    button.addEventListener("click", () => focus(entry));
-    pathElement.append(button);
+form.addEventListener("submit", event => {
+  event.preventDefault();
+  const start = $("start").value, end = $("end").value;
+  const first = parseDate(start), last = parseDate(end);
+  if (first === null || last === null || last < first) {
+    $("form-error").textContent = "Последний день должен быть не раньше первого.";
+    $("form-error").hidden = false;
+    return;
   }
-  pathElement.scrollLeft = pathElement.scrollWidth;
-  const count = childrenOf(item).length;
-  scaleElement.textContent = count ? `${Calendar.scaleNames[item.unit]} · ${count} ячеек` : Calendar.scaleNames[item.unit];
-  scaleElement.dataset.unit = Calendar.scaleKeys[item.unit];
-}
-
-function render(time) {
-  framePending = false;
-  camera.update(time, reducedMotion.matches);
-  if (!camera.moving && entering) {
-    active = entering;
-    entering = null;
-  }
-  if (!camera.moving && gesture && time - gesture.lastEvent >= 130) finishGesture();
-  paintPath(active);
-  const shown = entering || gesture || panned ? root : active;
-  hits = paintGrid({
-    ctx, camera, ratio, root: shown, active, time: now(), colors, borderMode, transition,
-    reduceMotion: reducedMotion.matches
-  });
-  if (camera.moving || gesture) requestFrame();
-}
-
-function requestFrame() {
-  if (framePending || !root) return;
-  framePending = true;
-  requestAnimationFrame(render);
-}
-
-function goNow() {
-  const time = now();
-  if (!root || time >= root.right || time < root.left) root = makeRoot(time);
-  focus(atTime(root, 4, time));
-}
-
-function localPoint(event) {
-  const bounds = canvas.getBoundingClientRect();
-  return { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
-}
-
-window.addEventListener("pointermove", event => {
-  if (event.pointerType === "touch") return;
-  pointer.hidden = false;
-  pointer.style.transform = `translate3d(${event.clientX - 2.5}px,${event.clientY - 2.5}px,0)`;
+  apply({start, end, display: form.elements.display.value});
+  try { localStorage.setItem(storageKey, JSON.stringify(settings)); } catch {}
+  dialog.close();
 });
-window.addEventListener("blur", () => { pointer.hidden = true; });
-document.documentElement.addEventListener("pointerleave", () => { pointer.hidden = true; });
+dialog.addEventListener("cancel", event => { if (!range) event.preventDefault(); });
+$("cancel").addEventListener("click", () => dialog.close());
+$("settings").addEventListener("click", showSettings);
+$("whole").addEventListener("click", () => { camera.overview(); schedule(); });
+$("today").addEventListener("click", goToday);
+
+function resize() {
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  const ratio = Math.min(2, devicePixelRatio || 1);
+  canvas.width = Math.round(width * ratio);
+  canvas.height = Math.round(height * ratio);
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  camera.resize(width, height);
+  schedule();
+}
+
+function goToday() {
+  const date = civilDay(now());
+  if (!range || date < range.first || date > range.last) return;
+  showBox(dayBox(date - range.first, camera.columns));
+}
+
+function showBox(box) {
+  camera.focus({x: box.x + box.size / 2, y: box.y + box.size / 2}, Math.min(camera.width, camera.height) * .87 / box.size);
+  schedule();
+}
+
+function local(event) {
+  const rect = canvas.getBoundingClientRect();
+  return {x: event.clientX - rect.left, y: event.clientY - rect.top};
+}
+
+function zoom(point, factor) {
+  if (!range) return;
+  camera.zoom(point.x, point.y, factor);
+  schedule();
+}
 
 canvas.addEventListener("wheel", event => {
   event.preventDefault();
-  const { x, y } = localPoint(event);
-  const multiplier = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? camera.height : 1;
-  zoomAt(x, y, -Math.max(-180, Math.min(180, event.deltaY * multiplier)) * .0049);
-}, { passive: false });
+  const factor = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? camera.height : 1;
+  zoom(local(event), Math.exp(-Math.max(-180, Math.min(180, event.deltaY * factor)) * .0049));
+}, {passive: false});
+
+canvas.addEventListener("dblclick", event => {
+  if (!range) return;
+  const p = local(event);
+  const target = targetAt(range, camera, camera.point(p.x, p.y));
+  if (target) showBox(target.box);
+});
 
 canvas.addEventListener("pointerdown", event => {
-  if (event.button !== 0 || !event.isPrimary) return;
-  canvas.focus({ preventScroll: true });
-  grab = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
+  if (!range || event.button !== 0 || !event.isPrimary) return;
+  drag = {id: event.pointerId, x: event.clientX, y: event.clientY};
   canvas.setPointerCapture(event.pointerId);
 });
 
 canvas.addEventListener("pointermove", event => {
-  if (!grab || grab.pointerId !== event.pointerId) return;
-  pan(event.clientX - grab.x, event.clientY - grab.y);
-  grab.x = event.clientX;
-  grab.y = event.clientY;
+  const point = local(event);
+  if (event.pointerType !== "touch") {
+    hovered = point;
+    $("pointer").hidden = false;
+    $("pointer").style.transform = `translate3d(${event.clientX - 2.5}px,${event.clientY - 2.5}px,0)`;
+  }
+  if (drag?.id === event.pointerId) {
+    camera.pan(event.clientX - drag.x, event.clientY - drag.y);
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+  }
+  schedule();
 });
 
-canvas.addEventListener("lostpointercapture", () => { grab = null; });
-
-canvas.addEventListener("dblclick", event => {
-  const point = localPoint(event);
-  const target = hits?.find(({ box }) => contains(box, point));
-  if (target) focus(target.item);
+canvas.addEventListener("lostpointercapture", () => { drag = null; });
+canvas.addEventListener("pointerleave", () => {
+  hovered = null;
+  $("pointer").hidden = true;
+  $("detail").hidden = true;
 });
 
 canvas.addEventListener("keydown", event => {
-  const centerX = camera.width / 2, centerY = camera.height / 2;
-  const commands = {
-    "+": () => zoomAt(centerX, centerY, Math.log(1.7)),
-    "=": () => zoomAt(centerX, centerY, Math.log(1.7)),
-    "-": () => zoomAt(centerX, centerY, -Math.log(1.7)),
-    ArrowLeft: () => pan(65, 0), ArrowRight: () => pan(-65, 0),
-    ArrowUp: () => pan(0, 65), ArrowDown: () => pan(0, -65), Home: goNow
+  if (!range) return;
+  const center = {x: camera.width / 2, y: camera.height / 2};
+  const action = {
+    "+": () => zoom(center, 1.65), "=": () => zoom(center, 1.65), "-": () => zoom(center, 1 / 1.65),
+    Home: () => camera.overview(), ArrowLeft: () => camera.pan(60, 0), ArrowRight: () => camera.pan(-60, 0),
+    ArrowUp: () => camera.pan(0, 60), ArrowDown: () => camera.pan(0, -60)
   };
-  if (!Object.hasOwn(commands, event.key)) return;
+  if (!Object.hasOwn(action, event.key)) return;
   event.preventDefault();
-  commands[event.key]();
+  action[event.key]();
+  schedule();
 });
 
-document.getElementById("now").addEventListener("click", goNow);
-themes.addEventListener("change", () => { readColors(); requestFrame(); });
+function schedule() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(render);
+}
+
+function render() {
+  pending = false;
+  camera.advance(reduced.matches);
+  const time = now();
+  activeGlass = paint({ctx, camera, range, now: time, colors, frame: sand, mode: settings?.display});
+  if (range) {
+    $("summary").textContent = rangeLabel(range.total, time, range, settings.display);
+    const target = hovered && !drag && !dialog.open ? targetAt(range, camera, camera.point(hovered.x, hovered.y)) : null;
+    $("detail").hidden = !target;
+    if (target) {
+      const period = target.minute ?? target.day;
+      const title = target.minute ? `${dayLabel(target.day.number)} · ${timeLabel(period.start)}` : dayLabel(target.day.number);
+      $("detail").textContent = `${title} · ${valueLabel(period, time, settings.display, Boolean(target.minute))} · ${grainLabel(period, time)}`;
+    }
+  }
+  if (camera.moving) schedule();
+}
+
+async function liveSand() {
+  if (!activeGlass || fetching || document.hidden || dialog.open || reduced.matches) return;
+  const {start, end} = activeGlass;
+  const key = `${start}:${end}`;
+  fetching = true;
+  try {
+    const response = await fetch(`/api/sand?start=${start}&end=${end}`);
+    if (response.ok && activeGlass?.start === start && activeGlass?.end === end) {
+      sand = {key, data: await response.json()};
+      schedule();
+    }
+  } catch {
+    sand = null;
+  } finally {
+    fetching = false;
+  }
+}
 
 readColors();
-await syncClock();
-root = makeRoot(now());
 resize();
 new ResizeObserver(resize).observe(canvas);
-setInterval(requestFrame, 250);
-setInterval(syncClock, 30_000);
+theme.addEventListener("change", () => {readColors(); schedule();});
+const saved = readSettings();
+if (saved) apply(saved);
+else {
+  $("whole").disabled = $("today").disabled = true;
+  showSettings();
+}
+sync().then(schedule);
+setInterval(sync, 30_000);
+setInterval(schedule, 300);
+setInterval(liveSand, 75);

@@ -3,23 +3,44 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#fcfcfb" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
-  <title>Таблица времени</title>
+  <meta name="color-scheme" content="light dark">
+  <title>Песочные часы</title>
   <link rel="stylesheet" href="/grid.css">
   <script type="module" src="/grid.mjs"></script>
 </head>
 <body>
-  <header class="top">
-    <nav id="path" aria-label="Масштаб времени"></nav>
-    <button id="now" type="button" aria-label="Вернуться к текущему дню">Сейчас</button>
+  <header>
+    <div class="summary"><strong id="range"></strong><span id="summary"></span></div>
+    <nav aria-label="Управление холстом">
+      <button id="whole" type="button">Весь диапазон</button>
+      <button id="today" type="button">Сегодня</button>
+      <button id="settings" class="gear" type="button" aria-label="Настройки" title="Настройки">⚙</button>
+    </nav>
   </header>
   <main>
-    <canvas id="grid" tabindex="0" aria-label="Таблица времени. Стрелки перемещают холст, плюс и минус приближают и отдаляют, Home возвращает к текущему дню."></canvas>
+    <canvas id="grid" tabindex="0" aria-label="Холст дней. Колесо приближает, перетаскивание двигает холст."></canvas>
     <div id="pointer" aria-hidden="true" hidden></div>
-    <output id="scale" class="visually-hidden"></output>
-    <p id="clock-warning" role="status" hidden>Сервер часов недоступен. Используется время устройства.</p>
+    <output id="detail" hidden></output>
   </main>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <form id="settings-form">
+      <h1 id="settings-title">Настройки</h1>
+      <div class="date-fields">
+        <label>Первый день <input id="start" type="date" min="0001-01-01" max="9999-12-31" required></label>
+        <label>Последний день <input id="end" type="date" min="0001-01-01" max="9999-12-31" required></label>
+      </div>
+      <fieldset>
+        <legend>Подпись заполнения</legend>
+        <label><input type="radio" name="display" value="percent" checked> Проценты</label>
+        <label><input type="radio" name="display" value="units"> Единицы времени</label>
+      </fieldset>
+      <p id="form-error" role="alert" hidden></p>
+      <div class="actions">
+        <button id="cancel" type="button">Отмена</button>
+        <button class="primary" type="submit">Готово</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

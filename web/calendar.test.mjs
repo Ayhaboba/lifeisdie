@@ -1,76 +1,61 @@
-"use strict";
-
 import assert from "node:assert/strict";
 import test from "node:test";
-import Calendar from "./calendar.mjs";
+import { civilDay, dayPeriod, dayLabel, elapsed, minuteCount, minutePeriod, parseDate, progress, rangeLabel, valueLabel } from "./calendar.mjs";
+import { minuteLayout, dayBox, minuteBox, targetAt } from "./renderer.mjs";
+import { Camera } from "./camera.mjs";
 
-function descend(period, scale, time) {
-  while (period.unit < scale) {
-    period = Calendar.next(period).find(item => time >= item.left && time < item.right);
-  }
-  return period;
-}
-
-test("a century contains ten adjacent decades of ten years each", () => {
-  const instant = +new Date(2026, 11, 21, 12);
-  const century = Calendar.century(instant);
-  const decades = Calendar.next(century);
-  assert.equal(century.label, "2001–2100");
-  assert.equal(decades.length, 10);
-  assert.equal(decades[0].left, century.left);
-  assert.equal(decades.at(-1).right, century.right);
-  decades.forEach((decade, index) => {
-    assert.equal(Calendar.next(decade).length, 10);
-    if (index) assert.equal(decade.left, decades[index - 1].right);
-  });
+test("arbitrary inclusive date ranges preserve calendar boundaries", () => {
+  const first = parseDate("1996-02-28"), last = parseDate("1996-03-01");
+  assert.equal(last - first + 1, 3);
+  assert.equal(parseDate("1995-02-29"), null);
+  assert.equal(dayLabel(first + 1), "29 февр. 1996 г.");
+  assert.equal(civilDay(dayPeriod(last).start), last);
 });
 
-test("current time can be reached through all eight scales", () => {
-  const instant = +new Date(2026, 11, 21, 12, 14, 15, 235);
-  const century = Calendar.century(instant);
-  const second = descend(century, 7, instant);
-  assert.equal(second.unit, 7);
-  assert.equal(instant - second.left, 235);
-  assert.equal(second.right - second.left, 1000);
-  assert.deepEqual(Calendar.next(second), []);
-});
-
-test("clock cells are numbered from one within each period", () => {
-  const instant = +new Date(2026, 11, 21, 12, 14, 15, 235);
-  const century = Calendar.century(instant);
-  const names = [["1-й час", "24-й час", 24], ["1-я минута", "60-я минута", 60],
-    ["1-я секунда", "60-я секунда", 60]];
-  names.forEach(([firstLabel, lastLabel, count], index) => {
-    const parent = descend(century, 4 + index, instant);
-    const cells = Calendar.next(parent);
-    assert.deepEqual(cells.map(item => item.compact),
-      Array.from({length: count}, (_, i) => String(i + 1).padStart(2, "0")));
-    assert.equal(cells[0].label, firstLabel);
-    assert.equal(cells.at(-1).label, lastLabel);
-    assert.equal(cells[0].left, parent.left);
-    assert.equal(cells.at(-1).right, parent.right);
-  });
-});
-
-test("clock changes partition the day into real hours", () => {
+test("normal and daylight-saving days contain every real minute", () => {
   const prior = process.env.TZ;
   try {
     process.env.TZ = "Europe/Berlin";
-    for (const [month, day, expected] of [[2, 31, 23], [9, 27, 25]]) {
-      const instant = +new Date(2024, month, day, 12);
-      const period = descend(Calendar.century(instant), 4, instant);
-      const hours = Calendar.next(period);
-      assert.equal(hours.length, expected);
-      assert.equal(hours[0].compact, "01");
-      assert.equal(hours.at(-1).compact, String(expected));
-      assert.equal(hours[0].left, period.left);
-      assert.equal(hours.at(-1).right, period.right);
-      hours.forEach((hour, index) => {
-        if (index) assert.equal(hour.left, hours[index - 1].right);
-      });
+    for (const [date, count] of [["2024-03-30", 1440], ["2024-03-31", 1380], ["2024-10-27", 1500]]) {
+      const day = dayPeriod(parseDate(date));
+      assert.equal(minuteCount(day), count);
+      assert.equal(minutePeriod(day, 0).start, day.start);
+      assert.equal(minutePeriod(day, count - 1).end, day.end);
+      assert.equal(minutePeriod(day, count - 1).number, count);
     }
   } finally {
     if (prior === undefined) delete process.env.TZ;
     else process.env.TZ = prior;
   }
+});
+
+test("time progress tracks milliseconds and renders percentage or duration", () => {
+  const period = {start: 10_000, end: 70_000};
+  assert.equal(elapsed(period, 12_345), 2345);
+  assert.equal(progress(period, 70_100), 1);
+  assert.equal(valueLabel(period, 32_000, "percent", true), "36,66%");
+  assert.equal(valueLabel(period, 32_000, "units", true), "22 из 60 с");
+});
+
+test("all minute squares stay inside the same day and can be individually selected", () => {
+  const first = parseDate("2026-12-21"), total = 90, last = first + total - 1;
+  const camera = new Camera();
+  camera.columns = 12;
+  camera.rows = Math.ceil(total / camera.columns);
+  camera.resize(1220, 900);
+  camera.overview(false);
+  assert.ok(camera.x >= 0 && camera.x + camera.columns * camera.scale <= camera.width);
+  assert.ok(camera.y >= 0 && camera.y + camera.rows * camera.scale <= camera.height);
+  const day = dayPeriod(first + 3);
+  const owner = dayBox(3, camera.columns);
+  const layout = minuteLayout(day);
+  assert.equal(layout.count, 1440);
+  camera.focus({x: owner.x + .5, y: owner.y + .5}, 730, false);
+  for (const index of [0, 27, 1439]) {
+    const box = minuteBox(owner, layout, index);
+    assert.ok(box.x >= owner.x && box.y >= owner.y && box.x + box.size <= owner.x + 1 && box.y + box.size <= owner.y + 1);
+    const target = targetAt({first, last, total}, camera, {x: box.x + box.size / 2, y: box.y + box.size / 2});
+    assert.equal(target.minute.number, index + 1);
+  }
+  assert.equal(rangeLabel(total, day.start, {first, last}, "units"), "3 из 90 дн.");
 });

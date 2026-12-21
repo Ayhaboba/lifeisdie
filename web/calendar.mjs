@@ -1,115 +1,89 @@
-"use strict";
+const DAY = 86_400_000;
+const MINUTE = 60_000;
+const dateFormat = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const shortDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", timeZone: "UTC" });
+const decimals = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const integers = new Intl.NumberFormat("ru-RU");
 
-const Calendar = (() => {
-  const scaleNames = ["Век", "Десятилетие", "Год", "Месяц", "День", "Час", "Минута", "Секунда"];
-  const scaleKeys = ["century", "decade", "year", "month", "day", "hour", "minute", "second"];
-  const shortDay = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" });
-  const longDay = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" });
-  const monthName = new Intl.DateTimeFormat("ru-RU", { month: "long" });
-  const pad = number => String(number).padStart(2, "0");
-
-  function midnight(year, month = 0, day = 1) {
-    const date = new Date(2000, 0, 1);
-    date.setFullYear(year, month, day);
+function midnight(y, m, d, utc) {
+  const date = new Date(2000, 0, 1);
+  if (utc) {
+    date.setUTCFullYear(y, m, d);
+    date.setUTCHours(0, 0, 0, 0);
+  } else {
+    date.setFullYear(y, m, d);
     date.setHours(0, 0, 0, 0);
-    return +date;
   }
+  return +date;
+}
 
-  function clockChange(left, right) {
-    const priorOffset = new Date(left).getTimezoneOffset();
-    while (right - left > 1) {
-      const current = Math.floor((left + right) / 2);
-      if (new Date(current).getTimezoneOffset() === priorOffset) left = current;
-      else right = current;
-    }
-    return right;
-  }
+export function parseDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split("-").map(Number);
+  const number = midnight(year, month - 1, day, true) / DAY;
+  const resolved = new Date(number * DAY);
+  return year > 0 && resolved.getUTCFullYear() === year && resolved.getUTCMonth() === month - 1 &&
+    resolved.getUTCDate() === day ? number : null;
+}
 
-  function hourRemainder(date) {
-    return date.getMinutes() * 60_000 + date.getSeconds() * 1000 + date.getMilliseconds();
-  }
+function localStart(number) {
+  const date = new Date(number * DAY);
+  return midnight(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), false);
+}
 
-  function start(unit, time) {
-    const date = new Date(time);
-    const year = date.getFullYear(), month = date.getMonth(), day = date.getDate();
-    switch (unit) {
-      case 0: return midnight(1 + Math.floor((year - 1) / 100) * 100);
-      case 1: return midnight(1 + Math.floor((year - 1) / 10) * 10);
-      case 2: return midnight(year);
-      case 3: return midnight(year, month);
-      case 4: return midnight(year, month, day);
-      case 5: {
-        const nominal = time - hourRemainder(date);
-        return new Date(nominal).getTimezoneOffset() === date.getTimezoneOffset()
-          ? nominal : clockChange(nominal, time);
-      }
-      case 6: return time - date.getSeconds() * 1000 - date.getMilliseconds();
-      case 7: return time - date.getMilliseconds();
-    }
-  }
+export function civilDay(time) {
+  const date = new Date(time);
+  return midnight(date.getFullYear(), date.getMonth(), date.getDate(), true) / DAY;
+}
 
-  function end(unit, left) {
-    const date = new Date(left);
-    const year = date.getFullYear(), month = date.getMonth(), day = date.getDate();
-    switch (unit) {
-      case 0: return midnight(year + 100);
-      case 1: return midnight(year + 10);
-      case 2: return midnight(year + 1);
-      case 3: return midnight(year, month + 1);
-      case 4: return midnight(year, month, day + 1);
-      case 5: {
-        const nominal = left + 3_600_000 - hourRemainder(date);
-        return new Date(nominal - 1).getTimezoneOffset() === date.getTimezoneOffset()
-          ? nominal : clockChange(left, nominal - 1);
-      }
-      case 6: return left + 60_000;
-      case 7: return left + 1000;
-    }
-  }
+export function dayPeriod(number) {
+  return { number, start: localStart(number), end: localStart(number + 1) };
+}
 
-  function title(unit, left, right, ordinal, compact = false) {
-    const date = new Date(left);
-    switch (unit) {
-      case 0:
-      case 1: return `${date.getFullYear()}–${new Date(right - 1).getFullYear()}`;
-      case 2: return String(date.getFullYear());
-      case 3: {
-        const month = monthName.format(date);
-        return month[0].toUpperCase() + month.slice(1);
-      }
-      case 4: return compact ? shortDay.format(date).replace(/\.$/, "") : longDay.format(date);
-      case 5: return compact ? pad(ordinal) : `${ordinal}-й час`;
-      case 6: return compact ? pad(ordinal) : `${ordinal}-я минута`;
-      case 7: return compact ? pad(ordinal) : `${ordinal}-я секунда`;
-    }
-  }
+export function dayLabel(number, compact = false) {
+  // Format the civil date rather than normalizing missing dates across a zone change.
+  const date = new Date(number * DAY + DAY / 2);
+  return (compact ? shortDate : dateFormat).format(date);
+}
 
-  function span(unit, left, right, ordinal) {
-    const label = title(unit, left, right, ordinal);
-    const compact = title(unit, left, right, ordinal, true);
-    return { unit, left, right, label, compact };
-  }
+export function timeLabel(time) {
+  return new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" }).format(time);
+}
 
-  function next(parent) {
-    const unit = parent.unit + 1;
-    if (unit === scaleKeys.length) return [];
-    const items = [];
-    let left = parent.left;
-    while (left < parent.right) {
-      const right = Math.min(parent.right, end(unit, start(unit, left)));
-      items.push(span(unit, left, right, items.length + 1));
-      left = right;
-    }
-    return items;
-  }
+export function minuteCount(period) {
+  return Math.ceil((period.end - period.start) / MINUTE);
+}
 
-  function century(time) {
-    const left = start(0, time);
-    return span(0, left, end(0, left));
-  }
+export function minutePeriod(day, index) {
+  const start = day.start + index * MINUTE;
+  return { number: index + 1, start, end: Math.min(start + MINUTE, day.end) };
+}
 
-  return { scaleNames, scaleKeys, next, century };
-})();
+export function elapsed(period, now) {
+  return Math.max(0, Math.min(period.end - period.start, now - period.start));
+}
 
+export function progress(period, now) {
+  return period.end > period.start ? elapsed(period, now) / (period.end - period.start) : Number(now >= period.end);
+}
 
-export default Calendar;
+export function valueLabel(period, now, mode, minute = false) {
+  if (mode === "percent") return `${decimals.format(Math.floor(progress(period, now) * 10_000) / 100)}%`;
+  const step = minute ? 1000 : MINUTE;
+  const count = elapsed(period, now);
+  const total = period.end - period.start;
+  const full = count === total ? Math.ceil(total / step) : Math.floor(count / step);
+  return `${integers.format(full)} из ${integers.format(Math.ceil(total / step))} ${minute ? "с" : "мин"}`;
+}
+
+export function rangeLabel(total, now, range, mode) {
+  const today = civilDay(now);
+  const past = Math.max(0, Math.min(total, today - range.first));
+  if (mode === "units") return `${integers.format(past)} из ${integers.format(total)} дн.`;
+  const fraction = today >= range.first && today <= range.last ? progress(dayPeriod(today), now) : 0;
+  return `${decimals.format(Math.floor((past + fraction) / total * 10_000) / 100)}%`;
+}
+
+export function grainLabel(period, now) {
+  return `${integers.format(elapsed(period, now))} мс`;
+}

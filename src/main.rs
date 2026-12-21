@@ -1,3 +1,5 @@
+mod sand;
+
 use std::{
     env,
     net::{Ipv4Addr, SocketAddr},
@@ -6,26 +8,44 @@ use std::{
 
 use axum::{
     Json, Router,
-    http::HeaderMap,
+    extract::Query,
+    http::{HeaderMap, StatusCode},
     response::{Html, IntoResponse},
     routing::get,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]
 struct Clock {
     unix_ms: u64,
 }
 
-async fn clock() -> impl IntoResponse {
-    let unix_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system clock precedes the Unix epoch")
-        .as_millis() as u64;
+#[derive(Deserialize)]
+struct Period {
+    start: i64,
+    end: i64,
+}
 
+fn unix_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
+}
+
+fn no_cache() -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert("cache-control", "no-store".parse().unwrap());
-    (headers, Json(Clock { unix_ms }))
+    headers
+}
+
+async fn clock() -> impl IntoResponse {
+    (no_cache(), Json(Clock { unix_ms: unix_ms() }))
+}
+
+async fn sand_frame(Query(period): Query<Period>) -> Result<impl IntoResponse, StatusCode> {
+    let duration = period.end.checked_sub(period.start).filter(|&ms| ms > 0)
+        .ok_or(StatusCode::BAD_REQUEST)? as u64;
+    let now = unix_ms();
+    let elapsed = (i128::from(now) - i128::from(period.start)).clamp(0, i128::from(duration)) as u64;
+    Ok((no_cache(), Json(sand::frame(elapsed, duration, now))))
 }
 
 async fn index() -> Html<&'static str> {
@@ -40,27 +60,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut app = Router::new()
         .route("/", get(index))
-        .route("/api/clock", get(clock));
-    let scripts = [
+        .route("/api/clock", get(clock))
+        .route("/api/sand", get(sand_frame));
+    for (path, body) in [
         ("/grid.mjs", include_str!("../web/grid.mjs")),
         ("/calendar.mjs", include_str!("../web/calendar.mjs")),
-        ("/layout.mjs", include_str!("../web/layout.mjs")),
         ("/camera.mjs", include_str!("../web/camera.mjs")),
-        ("/transitions.mjs", include_str!("../web/transitions.mjs")),
+        ("/glasses.mjs", include_str!("../web/glasses.mjs")),
         ("/renderer.mjs", include_str!("../web/renderer.mjs")),
-    ];
-    for (path, body) in scripts {
+    ] {
         app = app.route(path, get(move || async move {
             ([("content-type", "application/javascript; charset=utf-8")], body)
         }));
     }
     app = app.route("/grid.css", get(|| async {
-        (
-            [("content-type", "text/css; charset=utf-8")],
-            include_str!("../web/grid.css"),
-        )
+        ([("content-type", "text/css; charset=utf-8")], include_str!("../web/grid.css"))
     }));
-
     println!("http://{}", listener.local_addr()?);
     axum::serve(listener, app).await?;
     Ok(())
