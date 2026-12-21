@@ -1,8 +1,8 @@
 "use strict";
 
-const assert = require("node:assert/strict");
-const test = require("node:test");
-const Calendar = require("./calendar.js");
+import assert from "node:assert/strict";
+import test from "node:test";
+import Calendar from "./calendar.mjs";
 
 function descend(period, scale, time) {
   while (period.unit < scale) {

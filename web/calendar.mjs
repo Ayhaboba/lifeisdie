@@ -113,4 +113,5 @@ const Calendar = (() => {
   return { scaleNames, scaleKeys, next, century };
 })();
 
-if (typeof module !== "undefined") module.exports = Calendar;
+
+export default Calendar;

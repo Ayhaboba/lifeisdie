@@ -38,36 +38,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
 
-    let app = Router::new()
+    let mut app = Router::new()
         .route("/", get(index))
-        .route("/api/clock", get(clock))
-        .route(
-            "/grid.css",
-            get(|| async {
-                (
-                    [("content-type", "text/css; charset=utf-8")],
-                    include_str!("../web/grid.css"),
-                )
-            }),
+        .route("/api/clock", get(clock));
+    let scripts = [
+        ("/grid.mjs", include_str!("../web/grid.mjs")),
+        ("/calendar.mjs", include_str!("../web/calendar.mjs")),
+        ("/layout.mjs", include_str!("../web/layout.mjs")),
+        ("/camera.mjs", include_str!("../web/camera.mjs")),
+        ("/transitions.mjs", include_str!("../web/transitions.mjs")),
+        ("/renderer.mjs", include_str!("../web/renderer.mjs")),
+    ];
+    for (path, body) in scripts {
+        app = app.route(path, get(move || async move {
+            ([("content-type", "application/javascript; charset=utf-8")], body)
+        }));
+    }
+    app = app.route("/grid.css", get(|| async {
+        (
+            [("content-type", "text/css; charset=utf-8")],
+            include_str!("../web/grid.css"),
         )
-        .route(
-            "/calendar.js",
-            get(|| async {
-                (
-                    [("content-type", "application/javascript; charset=utf-8")],
-                    include_str!("../web/calendar.js"),
-                )
-            }),
-        )
-        .route(
-            "/grid.js",
-            get(|| async {
-                (
-                    [("content-type", "application/javascript; charset=utf-8")],
-                    include_str!("../web/grid.js"),
-                )
-            }),
-        );
+    }));
 
     println!("http://{}", listener.local_addr()?);
     axum::serve(listener, app).await?;
