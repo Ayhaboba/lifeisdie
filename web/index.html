@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#fcfcfb" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
+  <title>Кубы времени</title>
+  <link rel="stylesheet" href="/grid.css">
+  <script defer src="/calendar.js"></script>
+  <script defer src="/grid.js"></script>
+</head>
+<body>
+  <header class="top">
+    <nav id="path" aria-label="Масштаб времени"></nav>
+    <button id="now" type="button" aria-label="Вернуться к текущему дню">Сейчас</button>
+  </header>
+  <main>
+    <canvas id="grid" tabindex="0" aria-label="Таблица времени. Стрелки перемещают холст, плюс и минус приближают и отдаляют, Home возвращает к текущему дню."></canvas>
+    <div id="pointer" aria-hidden="true" hidden></div>
+    <output id="scale" class="visually-hidden"></output>
+    <p id="clock-warning" role="status" hidden>Сервер часов недоступен. Используется время устройства.</p>
+  </main>
+</body>
+</html>
