@@ -21,13 +21,14 @@ function border(ctx, box, color, width, gap, ratio) {
 }
 
 function labelTile(ctx, item, box, state, isActive, viewport, colors) {
-  if (box.width < 37 || box.height < 30 || box.x + 10 > viewport.width || box.y + 13 > viewport.height) return;
-  const fontSize = isActive ? 15 : box.width < 58 ? 10 : 12;
+  if (box.width < 27 || box.height < 24 || box.x + 9 > viewport.width || box.y + 10 > viewport.height) return;
+  const fontSize = isActive ? 15 : box.width < 45 ? 9 : box.width < 58 ? 10 : 12;
   const label = isActive ? `${Calendar.scaleNames[item.unit]}  ·  ${item.label}` : item.compact;
   ctx.font = `${isActive || state === "current" ? "600" : "400"} ${fontSize}px "IBM Plex Mono", "DejaVu Sans Mono", monospace`;
   ctx.fillStyle = isActive || state === "current" ? colors.text : colors.secondary;
   ctx.textBaseline = "top";
-  ctx.fillText(label, box.x + (isActive ? 14 : 9), box.y + (isActive ? 15 : 8), box.width - 17);
+  const padding = isActive ? 14 : box.width < 45 ? 4 : 9;
+  ctx.fillText(label, box.x + padding, box.y + (isActive ? 15 : 7), box.width - padding * 2);
 }
 
 export function paintGrid({ ctx, camera, ratio, root, active, time, colors, borderMode, transition, reduceMotion }) {
@@ -52,7 +53,9 @@ export function paintGrid({ ctx, camera, ratio, root, active, time, colors, bord
     if (item.unit < 7 && box.width >= 32 && box.height >= 23) {
       const kids = childrenOf(item);
       const child = camera.project(kids[0]);
-      const { alpha, aperture } = childPresentation(transition, box, child, camera, path.has(item), reduceMotion);
+      const { alpha, aperture } = path.has(item)
+        ? { alpha: 1, aperture: 1 }
+        : childPresentation(transition, box, child, camera, reduceMotion);
       if (alpha > .01 && aperture > .01) {
         const edge = intersection(exposed, { ...box, width: box.width * aperture });
         if (edge) {

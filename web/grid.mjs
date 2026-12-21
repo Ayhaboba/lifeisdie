@@ -20,7 +20,8 @@ if (["light", "dark"].includes(query.get("theme"))) {
 }
 
 const camera = new Camera();
-let root, grab, active, hits;
+let root, grab, active, entering, gesture, hits;
+let panned = false;
 let ratio = 1, colors, currentPathKey = "", framePending = false;
 let clock = { monotonic: performance.now(), unix: Date.now() };
 
@@ -56,36 +57,57 @@ function resize() {
   canvas.height = Math.round(camera.height * ratio);
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   if (!initialized) focus(atTime(root, 4, now()), false);
+  else if (entering || gesture) focus(entering ?? active, false);
   requestFrame();
 }
 
 function focus(item, animate = true) {
-  camera.focus(item, performance.now(), animate && !reducedMotion.matches);
+  gesture = null;
+  panned = false;
+  const animated = animate && !reducedMotion.matches;
+  entering = animated ? item : null;
+  if (!animated) active = item;
+  camera.focus(item, performance.now(), animated);
   requestFrame();
 }
 
 function zoomAt(x, y, delta) {
-  if (!root) return;
-  camera.zoomAt(x, y, delta, atTime(root, 7, now()));
+  if (!active) return;
+  if (entering) {
+    active = entering;
+    entering = null;
+  }
+  const previous = gesture?.amount ?? 0;
+  const amount = Math.max(-.72, Math.min(.72, previous + delta));
+  gesture = { amount, anchor: camera.worldAt(x, y), lastEvent: performance.now() };
+  camera.zoomAt(x, y, amount - previous, atTime(root, 7, now()));
   requestFrame();
 }
 
 function pan(dx, dy) {
+  if (entering) active = entering;
+  entering = gesture = null;
+  panned = true;
   camera.pan(dx, dy);
   requestFrame();
 }
 
-function activeNode() {
-  const point = camera.center;
+function periodUnder(point) {
   let current = root;
-  while (current.unit < 7) {
+  while (current.unit < active.unit) {
     const child = childrenOf(current).find(item => contains(item, point));
     if (!child) break;
-    const box = camera.project(child);
-    if (box.width < camera.baseX * .63 || box.height < camera.baseY * .63) break;
     current = child;
   }
-  return current;
+  return current.unit === active.unit ? current : active;
+}
+
+function finishGesture() {
+  const { amount, anchor } = gesture;
+  const period = periodUnder(anchor);
+  if (amount < -.19) focus(period.parent ?? period);
+  else if (amount > .19) focus(childrenOf(period).find(item => contains(item, anchor)) ?? period);
+  else focus(active);
 }
 
 function paintPath(item) {
@@ -110,20 +132,26 @@ function paintPath(item) {
     pathElement.append(button);
   }
   pathElement.scrollLeft = pathElement.scrollWidth;
-  scaleElement.textContent = Calendar.scaleNames[item.unit];
+  const count = childrenOf(item).length;
+  scaleElement.textContent = count ? `${Calendar.scaleNames[item.unit]} · ${count} ячеек` : Calendar.scaleNames[item.unit];
   scaleElement.dataset.unit = Calendar.scaleKeys[item.unit];
 }
 
 function render(time) {
   framePending = false;
   camera.update(time, reducedMotion.matches);
-  active = activeNode();
+  if (!camera.moving && entering) {
+    active = entering;
+    entering = null;
+  }
+  if (!camera.moving && gesture && time - gesture.lastEvent >= 130) finishGesture();
   paintPath(active);
+  const shown = entering || gesture || panned ? root : active;
   hits = paintGrid({
-    ctx, camera, ratio, root, active, time: now(), colors, borderMode, transition,
+    ctx, camera, ratio, root: shown, active, time: now(), colors, borderMode, transition,
     reduceMotion: reducedMotion.matches
   });
-  if (camera.moving) requestFrame();
+  if (camera.moving || gesture) requestFrame();
 }
 
 function requestFrame() {
@@ -161,7 +189,6 @@ canvas.addEventListener("wheel", event => {
 canvas.addEventListener("pointerdown", event => {
   if (event.button !== 0 || !event.isPrimary) return;
   canvas.focus({ preventScroll: true });
-  camera.stop();
   grab = { pointerId: event.pointerId, x: event.clientX, y: event.clientY };
   canvas.setPointerCapture(event.pointerId);
 });

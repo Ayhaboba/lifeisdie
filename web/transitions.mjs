@@ -5,15 +5,15 @@ function smooth(from, to, value) {
   return x * x * (3 - 2 * x);
 }
 
-export function childPresentation(mode, box, child, viewport, isInActivePath, reduceMotion = false) {
+export function childPresentation(mode, box, child, viewport, reduceMotion = false) {
   const density = Math.min(child.width / 9, child.height / 7);
   if (reduceMotion) return { alpha: density >= 1 ? 1 : 0, aperture: 1 };
   const gradual = smooth(.85, 2.2, density);
   if (mode === "frame") {
     return { alpha: gradual, aperture: smooth(1.05, 2.65, density) };
   }
-  if (mode === "focus" && !isInActivePath) {
-    const screenCoverage = Math.min(box.width / viewport.baseX, box.height / viewport.baseY);
+  if (mode === "focus") {
+    const screenCoverage = Math.min(box.width, box.height) / viewport.side;
     return { alpha: gradual * smooth(.35, .72, screenCoverage), aperture: 1 };
   }
   return { alpha: gradual, aperture: 1 };

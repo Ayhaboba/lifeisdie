@@ -8,21 +8,21 @@ export function childrenOf(parent) {
   if (parent.children !== null) return parent.children;
   const items = Calendar.next(parent);
   if (!items.length) return (parent.children = []);
-  const aspect = 1.6 * parent.width / parent.height;
-  let columns = Math.max(1, Math.min(items.length, Math.ceil(Math.sqrt(items.length * .85 * aspect))));
-  if (parent.unit === 4) columns = 6;
-  if (parent.unit >= 5 && items.length === 60) columns = aspect >= .9 ? 10 : 6;
+  const columns = Math.ceil(Math.sqrt(items.length));
   const rows = Math.ceil(items.length / columns);
   // A fixed inset leaves room for a parent's label at every zoom level.
   const padX = parent.width * .012;
   const header = parent.height * (parent.unit < 5 ? .062 : .125);
   const footer = parent.height * .012;
-  const width = (parent.width - padX * 2) / columns;
-  const height = (parent.height - header - footer) / rows;
-  parent.children = items.map((item, index) => node(
-    item, parent.x + padX + index % columns * width,
-    parent.y + header + Math.floor(index / columns) * height, width, height, parent
-  ));
+  const innerHeight = parent.height - header - footer;
+  const side = Math.min((parent.width - padX * 2) / columns, innerHeight / rows);
+  const top = parent.y + header + (innerHeight - rows * side) / 2;
+  parent.children = items.map((item, index) => {
+    const row = Math.floor(index / columns);
+    const countInRow = Math.min(columns, items.length - row * columns);
+    const left = parent.x + (parent.width - countInRow * side) / 2;
+    return node(item, left + index % columns * side, top + row * side, side, side, parent);
+  });
   return parent.children;
 }
 
