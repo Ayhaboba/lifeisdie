@@ -35,10 +35,9 @@ function dayAt(range, camera, {x, y}) {
   return index < range.total ? index : -1;
 }
 
-function focusedDay(range, camera) {
+function showMinutes(camera) {
   const threshold = Math.min(300, Math.min(camera.width, camera.height) * .79);
-  if (camera.scale < threshold) return -1;
-  return dayAt(range, camera, camera.point(camera.width / 2, camera.height / 2));
+  return camera.scale >= threshold;
 }
 
 export function targetAt(range, camera, point) {
@@ -46,7 +45,7 @@ export function targetAt(range, camera, point) {
   if (index < 0) return null;
   const box = dayBox(index, camera.columns);
   const day = dayPeriod(range.first + index);
-  if (index === focusedDay(range, camera)) {
+  if (showMinutes(camera)) {
     const layout = minuteLayout(day);
     if (layout && point.x >= box.x + layout.x && point.y >= box.y + layout.y) {
       const col = Math.floor((point.x - box.x - layout.x) / layout.size);
@@ -123,7 +122,7 @@ function paintDayLabel(ctx, box, day, now, colors, mode) {
   }
 }
 
-function paintDayHeader(ctx, box, day, now, colors, mode, frame, camera, today) {
+function paintDayHeader(ctx, box, day, now, colors, mode, frame, camera, today, minute) {
   const inset = Math.min(36, box.size * .083);
   const width = box.size * .6;
   const top = box.y + inset;
@@ -132,46 +131,29 @@ function paintDayHeader(ctx, box, day, now, colors, mode, frame, camera, today) 
   const left = box.x + inset;
   text(ctx, dayTitle(day.number), left, top, colors.text, titleSize, width);
   text(ctx, valueLabel(day, now, mode), left, top + titleSize + 10, colors.text, valueSize, width, true);
-  if (day.number === today) {
+  if (today) {
     text(ctx, remainingLabel(day, now), left, top + titleSize + valueSize + 19, colors.muted, 12, width);
-    const height = Math.min(120, box.size * .164);
-    const x = box.x + box.size * .84;
-    if (intersects({x: x - height / 2, y: top, size: height}, camera)) {
-      return sandTile(ctx, colors, day, now, frame, height, x, top);
-    }
   }
-  return null;
+  if (!minute) return null;
+  const y = top + titleSize + valueSize + (today ? 39 : 19);
+  const label = `${timeLabel(minute.start)} · ${valueLabel(minute, now, mode, true)}`;
+  text(ctx, label, left, y, colors.text, Math.min(14, box.size * .033), width, true);
+  const height = Math.min(120, box.size * .164);
+  const x = box.x + box.size * .84;
+  if (!intersects({x: x - height / 2, y: top, size: height}, camera)) return null;
+  return sandTile(ctx, colors, minute, now, frame, height, x, top);
 }
 
-function paintMinute(ctx, box, interval, current, opened, now, colors, mode, frame) {
-  const before = now >= interval.end;
-  if (box.size >= 23) {
-    const fill = before ? colors.past : colors.future;
-    tile(ctx, box, current ? colors.current : fill, colors, current);
-    text(ctx, String(interval.number), box.x + 4, box.y + 4, colors.text, 10, box.size - 8, true);
-    if (box.size < 58 || (!current && !opened)) return null;
-    if (box.size >= 112) {
-      text(ctx, valueLabel(interval, now, mode, true), box.x + 5, box.y + box.size - 15, colors.text, 11, box.size - 10, true);
-    }
-    return sandTile(ctx, colors, interval, now, frame, box.size * .56, box.x + box.size / 2, box.y + box.size * .24);
-  }
-  const fill = before ? colors["minute-past"] : colors["minute-future"];
-  const gap = Math.min(1.1, box.size * .15);
-  ctx.fillStyle = current ? colors["grid-current"] : fill;
-  ctx.fillRect(box.x + gap, box.y + gap, box.size - 2 * gap, box.size - 2 * gap);
-  return null;
-}
-
-function paintMinuteGrid(ctx, camera, world, box, day, now, colors, mode, frame) {
+function paintMinuteGrid(ctx, camera, box, day, now, colors, selected) {
   const layout = minuteLayout(day);
-  if (!layout) return null;
+  if (!layout) return;
   const size = layout.size * box.size;
   const gridTop = box.y + layout.y * box.size;
   const gridLeft = box.x + layout.x * box.size;
   const first = Math.max(0, Math.floor(-gridTop / size));
   const last = Math.min(layout.rows, Math.ceil((camera.height - gridTop) / size));
   const current = Math.floor((now - day.start) / 60_000);
-  let live = null;
+  const gap = Math.min(1.1, size * .15);
   for (let row = first; row < last; row++) {
     const hour = row * MINUTES_PER_ROW;
     if (row % 4 === 0 || row === layout.rows - 1) {
@@ -182,13 +164,16 @@ function paintMinuteGrid(ctx, camera, world, box, day, now, colors, mode, frame)
     for (let col = 0; col < MINUTES_PER_ROW; col++) {
       const index = hour + col;
       if (index >= layout.count) break;
-      const minute = camera.project(minuteBox(world, layout, index));
-      if (!intersects(minute, camera)) continue;
-      const interval = minutePeriod(day, index);
-      const centerX = camera.width / 2, centerY = camera.height / 2;
-      const opened = centerX >= minute.x && centerX < minute.x + minute.size &&
-        centerY >= minute.y && centerY < minute.y + minute.size;
-      live = paintMinute(ctx, minute, interval, index === current, opened, now, colors, mode, frame) ?? live;
+      const x = gridLeft + col * size, y = gridTop + row * size;
+      if (x + size <= 0 || x >= camera.width) continue;
+      const fill = index < current || now >= day.end ? colors["minute-past"] : colors["minute-future"];
+      ctx.fillStyle = index === current && now < day.end ? colors["grid-current"] : fill;
+      ctx.fillRect(x + gap, y + gap, size - 2 * gap, size - 2 * gap);
+      if (index === selected) {
+        ctx.strokeStyle = colors.text;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + gap, y + gap, size - 2 * gap, size - 2 * gap);
+      }
     }
   }
   if (first === 0) {
@@ -197,15 +182,14 @@ function paintMinuteGrid(ctx, camera, world, box, day, now, colors, mode, frame)
         gridTop - 14, colors.muted, box.size < 450 ? 7 : 9, size * 2.4, true);
     });
   }
-  return live;
 }
 
-export function paint({ctx, camera, range, now, colors, frame, mode}) {
+export function paint({ctx, camera, range, now, colors, frame, mode, selectedMinute}) {
   ctx.clearRect(0, 0, camera.width, camera.height);
   if (!range) return null;
   const bounds = visibleBounds(camera);
   const today = civilDay(now);
-  const focus = focusedDay(range, camera);
+  const detailed = showMinutes(camera);
   let glass = null;
 
   if (camera.scale < 3) {
@@ -219,12 +203,16 @@ export function paint({ctx, camera, range, now, colors, frame, mode}) {
         const box = camera.project(world);
         const number = range.first + index;
         const state = number === today ? "current" : number < today ? "past" : "future";
-        tile(ctx, box, colors[state], colors, index === focus || state === "current");
+        const selected = selectedMinute?.day === number ? selectedMinute.index : undefined;
+        tile(ctx, box, colors[state], colors, state === "current" || selected !== undefined);
         if (box.size < 39) continue;
         const day = dayPeriod(number);
-        if (index === focus) {
-          glass = paintDayHeader(ctx, box, day, now, colors, mode, frame, camera, today);
-          glass = paintMinuteGrid(ctx, camera, world, box, day, now, colors, mode, frame) ?? glass;
+        if (detailed) {
+          const current = state === "current" && now < day.end ? Math.floor((now - day.start) / 60_000) : undefined;
+          const minute = selected ?? current;
+          const interval = minute === undefined ? null : minutePeriod(day, minute);
+          glass = paintDayHeader(ctx, box, day, now, colors, mode, frame, camera, state === "current", interval) ?? glass;
+          paintMinuteGrid(ctx, camera, box, day, now, colors, selected);
         } else {
           paintDayLabel(ctx, box, day, now, colors, mode);
         }

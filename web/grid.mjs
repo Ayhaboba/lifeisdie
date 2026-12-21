@@ -10,6 +10,7 @@ const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const theme = matchMedia("(prefers-color-scheme: dark)");
 const storageKey = "lifeisdie.days.v1";
 let settings = null, range = null, pending = false, colors, hovered, drag;
+let selectedMinute = null;
 let clock = { value: Date.now(), at: performance.now() };
 let activeGlass = null, sand = null, fetching = false;
 
@@ -57,6 +58,7 @@ function apply({first, last, settings: next}) {
   const total = last - first + 1;
   const aspect = Math.max(.45, Math.min(3, camera.width / camera.height));
   if (!range || range.first !== first || range.last !== last) {
+    selectedMinute = null;
     range = {first, last, total, period: {start: dayPeriod(first).start, end: dayPeriod(last).end}};
     camera.columns = Math.min(total, Math.ceil(Math.sqrt(total * aspect)));
     camera.rows = Math.ceil(total / camera.columns);
@@ -115,7 +117,7 @@ $("cancel").addEventListener("click", () => dialog.close());
 $("settings").addEventListener("click", showSettings);
 $("view-grid").addEventListener("click", () => showView("grid"));
 $("view-glass").addEventListener("click", () => showView("glass"));
-$("whole").addEventListener("click", () => { camera.overview(); schedule(); });
+$("whole").addEventListener("click", goOverview);
 $("today").addEventListener("click", goToday);
 
 function resize() {
@@ -131,11 +133,19 @@ function resize() {
 function goToday() {
   const date = civilDay(now());
   if (!range || date < range.first || date > range.last) return;
-  showBox(dayBox(date - range.first, camera.columns));
+  selectedMinute = null;
+  showDay(date);
 }
 
-function showBox(box) {
-  camera.focus({x: box.x + box.size / 2, y: box.y + box.size / 2}, Math.min(camera.width, camera.height) * .87 / box.size);
+function goOverview() {
+  selectedMinute = null;
+  camera.overview();
+  schedule();
+}
+
+function showDay(day) {
+  const box = dayBox(day - range.first, camera.columns);
+  camera.focus({x: box.x + .5, y: box.y + .5}, camera.dayScale);
   schedule();
 }
 
@@ -160,7 +170,12 @@ canvas.addEventListener("dblclick", event => {
   if (!range || settings.view === "glass") return;
   const p = local(event);
   const target = targetAt(range, camera, camera.point(p.x, p.y));
-  if (target) showBox(target.box);
+  if (!target) return;
+  const time = now();
+  const minute = target.minute;
+  const followsNow = minute && time >= minute.start && time < minute.end;
+  selectedMinute = minute && !followsNow ? {day: target.day.number, index: minute.number - 1} : null;
+  showDay(target.day.number);
 });
 
 canvas.addEventListener("pointerdown", event => {
@@ -197,7 +212,7 @@ canvas.addEventListener("keydown", event => {
   const center = {x: camera.width / 2, y: camera.height / 2};
   const action = {
     "+": () => zoom(center, 1.65), "=": () => zoom(center, 1.65), "-": () => zoom(center, 1 / 1.65),
-    Home: () => camera.overview(), ArrowLeft: () => camera.pan(60, 0), ArrowRight: () => camera.pan(-60, 0),
+    Home: goOverview, ArrowLeft: () => camera.pan(60, 0), ArrowRight: () => camera.pan(-60, 0),
     ArrowUp: () => camera.pan(0, 60), ArrowDown: () => camera.pan(0, -60)
   };
   if (!Object.hasOwn(action, event.key)) return;
@@ -219,7 +234,7 @@ function render() {
   const painter = settings?.view === "glass" ? paintHourglass : paint;
   const blend = sand?.previous ? Math.min(1, (performance.now() - sand.at) / sand.interval) : 1;
   const frame = sand && { key: sand.key, data: { ...sand.data, previous: sand.previous, blend } };
-  activeGlass = painter({ctx, camera, range, now: time, colors, frame, mode: settings?.display});
+  activeGlass = painter({ctx, camera, range, now: time, colors, frame, mode: settings?.display, selectedMinute});
   if (range && settings.view === "grid") {
     $("summary").textContent = rangeLabel(range, time, settings.display);
     const target = hovered && !drag && !dialog.open ? targetAt(range, camera, camera.point(hovered.x, hovered.y)) : null;

@@ -70,3 +70,31 @@ test("all minute squares stay inside the same day and can be individually select
   assert.equal(layout.rows, 24);
   assert.equal(rangeLabel({first, last, total}, day.start, "units"), "3 из 90 дн.");
 });
+
+test("adjacent days have selectable minutes and zoom stops at a full day", () => {
+  const first = parseDate("2026-12-21"), total = 6;
+  const range = {first, total, last: first + total - 1};
+  const camera = new Camera();
+  camera.columns = 3;
+  camera.rows = 2;
+  camera.resize(1220, 900);
+  camera.focus({x: 1.5, y: 1.1}, 360, false);
+
+  for (const index of [1, 4, 5]) {
+    const owner = dayBox(index, camera.columns);
+    const layout = minuteLayout(dayPeriod(first + index));
+    const square = minuteBox(owner, layout, 1439);
+    const target = targetAt(range, camera, {x: square.x + square.size / 2, y: square.y + square.size / 2});
+    assert.equal(target.day.number, first + index);
+    assert.equal(target.minute.number, 1440);
+  }
+
+  const anchor = {x: 850, y: 450};
+  const world = camera.point(anchor.x, anchor.y);
+  camera.zoom(anchor.x, anchor.y, 100);
+  camera.advance(true);
+  assert.equal(camera.scale, camera.dayScale);
+  assert.ok(camera.scale <= camera.height);
+  const fixed = camera.point(anchor.x, anchor.y);
+  assert.ok(Math.abs(world.x - fixed.x) < 1e-10 && Math.abs(world.y - fixed.y) < 1e-10);
+});
