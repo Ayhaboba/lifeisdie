@@ -53,9 +53,9 @@ function childrenOf(parent) {
   const items = Calendar.next(parent);
   if (!items.length) return (parent.children = []);
   const aspect = 1.6 * parent.width / parent.height;
-  const columns = parent.unit >= 5 && items.length === 60
-    ? (aspect >= .9 ? 10 : 6)
-    : Math.max(1, Math.min(items.length, Math.ceil(Math.sqrt(items.length * .85 * aspect))));
+  let columns = Math.max(1, Math.min(items.length, Math.ceil(Math.sqrt(items.length * .85 * aspect))));
+  if (parent.unit === 4) columns = 6;
+  if (parent.unit >= 5 && items.length === 60) columns = aspect >= .9 ? 10 : 6;
   const rows = Math.ceil(items.length / columns);
   // A fixed inset leaves room for a parent's label at every zoom level.
   const padX = parent.width * .012;
