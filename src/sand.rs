@@ -9,6 +9,8 @@ pub const HEIGHT: usize = 28;
 pub const STEPS: u64 = 10_000;
 pub const FLIGHT_MS: u64 = 780;
 const CENTER: usize = WIDTH / 2;
+const NECK: f32 = 1.4;
+const SLOPE: f32 = 0.58;
 
 static FLOOR: LazyLock<Vec<usize>> = LazyLock::new(|| {
     let mut cells = chamber();
@@ -43,6 +45,28 @@ fn collect_lower(step: u64) -> Vec<usize> {
     FLOOR.iter().take(n).copied().collect()
 }
 
+fn lower_peak(fraction: f32) -> f32 {
+    let height = HEIGHT as f32;
+    let wall_slope = (WIDTH as f32 / 2.0 - NECK) / height;
+    let total_area = 2.0 * NECK * height + wall_slope * height * height;
+    let mut low = -SLOPE * NECK;
+    let mut high = height;
+    for _ in 0..24 {
+        let peak = (low + high) / 2.0;
+        let start = peak.max(0.0);
+        let join = ((peak + SLOPE * NECK) / (1.0 - SLOPE * wall_slope)).clamp(start, height);
+        let area = ((join - peak).powi(2) - (start - peak).powi(2)) / SLOPE
+            + 2.0 * NECK * (height - join)
+            + wall_slope * (height * height - join * join);
+        if area > total_area * fraction {
+            low = peak;
+        } else {
+            high = peak;
+        }
+    }
+    (low + high) / 2.0
+}
+
 #[derive(Serialize)]
 pub struct Grain {
     pub step: u64,
@@ -55,6 +79,8 @@ pub struct Frame {
     pub elapsed_ms: u64,
     pub duration_ms: u64,
     pub step: u64,
+    pub settled_step: u64,
+    pub lower_peak: f32,
     pub upper: Vec<usize>,
     pub lower: Vec<usize>,
     pub falling: Vec<Grain>,
@@ -65,11 +91,10 @@ pub fn frame(age: u64, duration: u64) -> Frame {
     let step = step_at(elapsed_ms, duration);
     let settled_step = step_at(age.saturating_sub(FLIGHT_MS), duration);
     let lower = collect_lower(settled_step);
-    let mut surface = [HEIGHT as f32 - 0.5; WIDTH];
-    for &index in &lower {
-        let x = index % WIDTH;
-        surface[x] = surface[x].min((index / WIDTH) as f32 - 0.5);
-    }
+    let peak = lower_peak(settled_step as f32 / STEPS as f32);
+    let surface = |column: usize| {
+        (peak + SLOPE * column.abs_diff(CENTER) as f32).min(HEIGHT as f32 - 0.5)
+    };
     let falling = (settled_step + 1..=step)
         .filter_map(|ordinal| {
             let time = age - start_of(ordinal, duration);
@@ -84,11 +109,11 @@ pub fn frame(age: u64, duration: u64) -> Frame {
             let x = column as f32 + 0.5;
             let phase = time as f32 / FLIGHT_MS as f32;
             let y = -4.0 + phase * phase * (HEIGHT as f32 + 4.0) * 1.65;
-            let impact = surface[column];
+            let impact = surface(column);
             if y <= impact {
                 return Some(Grain { step: ordinal, x, y });
             }
-            let shifted = if surface[column - 1] > surface[column + 1] {
+            let shifted = if surface(column - 1) > surface(column + 1) {
                 column - 1
             } else {
                 column + 1
@@ -97,7 +122,7 @@ pub fn frame(age: u64, duration: u64) -> Frame {
             Some(Grain {
                 step: ordinal,
                 x: x + (shifted as f32 - column as f32) * slide,
-                y: (impact + (surface[shifted] - impact).max(0.0) * slide).max(-4.0),
+                y: (impact + (surface(shifted) - impact).max(0.0) * slide).max(-4.0),
             })
         })
         .collect();
@@ -106,6 +131,8 @@ pub fn frame(age: u64, duration: u64) -> Frame {
         elapsed_ms,
         duration_ms: duration,
         step,
+        settled_step,
+        lower_peak: peak,
         upper: RESERVOIR.iter().take(remaining).copied().collect(),
         lower,
         falling,
@@ -150,6 +177,7 @@ mod tests {
         assert!(later.falling[0].y > earlier.falling[0].y);
         assert_eq!(finished.elapsed_ms, duration);
         assert_eq!(finished.step, STEPS);
+        assert_eq!(finished.settled_step, STEPS);
         assert!(finished.falling.is_empty() && finished.upper.is_empty());
         assert_eq!(finished.lower.len(), FLOOR.len());
     }

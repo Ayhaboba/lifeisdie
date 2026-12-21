@@ -1,6 +1,32 @@
 const WIDTH = 37;
 const HEIGHT = 28;
 const CENTER = WIDTH >> 1;
+const NECK = 1.4;
+const SLOPE = .58;
+const WALL_SLOPE = (WIDTH / 2 - NECK) / HEIGHT;
+const CHAMBER_AREA = 2 * NECK * HEIGHT + WALL_SLOPE * HEIGHT ** 2;
+
+export function upperDepth(fraction) {
+  const area = CHAMBER_AREA * fraction;
+  return area / (NECK + Math.sqrt(NECK ** 2 + WALL_SLOPE * area));
+}
+
+export function lowerArea(peak) {
+  const start = Math.max(0, peak);
+  const join = Math.min(HEIGHT, Math.max(start, (peak + SLOPE * NECK) / (1 - SLOPE * WALL_SLOPE)));
+  return ((join - peak) ** 2 - (start - peak) ** 2) / SLOPE
+    + 2 * NECK * (HEIGHT - join) + WALL_SLOPE * (HEIGHT ** 2 - join ** 2);
+}
+
+export function lowerPeak(fraction) {
+  let low = -SLOPE * NECK, high = HEIGHT;
+  for (let i = 0; i < 24; i++) {
+    const peak = (low + high) / 2;
+    if (lowerArea(peak) > CHAMBER_AREA * fraction) low = peak;
+    else high = peak;
+  }
+  return (low + high) / 2;
+}
 
 function allowed(index) {
   const x = index % WIDTH, y = Math.floor(index / WIDTH);
@@ -13,32 +39,7 @@ const pile = chamber.slice().sort((a, b) => {
   return score(a) - score(b) || a % WIDTH - b % WIDTH;
 });
 
-function drawPile(ctx, indexes, x, y, unit, reverse, colors) {
-  // At this resolution the settled sand reads as a solid silhouette.
-  const min = new Array(HEIGHT).fill(WIDTH), max = new Array(HEIGHT).fill(-1);
-  for (const index of indexes) {
-    const row = Math.floor(index / WIDTH), column = index % WIDTH;
-    min[row] = Math.min(min[row], column);
-    max[row] = Math.max(max[row], column);
-  }
-  const rows = [];
-  for (let r = 0; r < HEIGHT; r++) {
-    const row = reverse ? HEIGHT - 1 - r : r;
-    if (max[row] >= min[row]) rows.push({left: min[row], right: max[row] + 1, y: r});
-  }
-  if (!rows.length) return;
-  const surface = new Path2D();
-  const first = rows[0], last = rows.at(-1);
-  surface.moveTo(x + first.left * unit, y + first.y * unit);
-  for (const row of rows) surface.lineTo(x + row.left * unit, y + (row.y + .5) * unit);
-  surface.lineTo(x + last.left * unit, y + (last.y + 1) * unit);
-  surface.lineTo(x + last.right * unit, y + (last.y + 1) * unit);
-  for (let r = rows.length - 1; r >= 0; r--) {
-    const row = rows[r];
-    surface.lineTo(x + row.right * unit, y + (row.y + .5) * unit);
-  }
-  surface.lineTo(x + first.right * unit, y + first.y * unit);
-  surface.closePath();
+function drawPile(ctx, surface, indexes, x, y, unit, reverse, colors) {
   ctx.fillStyle = colors.sand;
   ctx.fill(surface);
   if (unit < 1.5) return;
@@ -101,18 +102,45 @@ export function drawGlass(ctx, x, y, height, fraction, colors, frame) {
   const outline = new Path2D();
   outline.moveTo(x0, y);
   outline.lineTo(x0 + WIDTH * unit, y);
-  outline.lineTo(x + 1.4 * unit, stem);
-  outline.lineTo(x + 1.4 * unit, stem + 4 * unit);
+  outline.lineTo(x + NECK * unit, stem);
+  outline.lineTo(x + NECK * unit, stem + 4 * unit);
   outline.lineTo(x0 + WIDTH * unit, y + height);
   outline.lineTo(x0, y + height);
-  outline.lineTo(x - 1.4 * unit, stem + 4 * unit);
-  outline.lineTo(x - 1.4 * unit, stem);
+  outline.lineTo(x - NECK * unit, stem + 4 * unit);
+  outline.lineTo(x - NECK * unit, stem);
   outline.closePath();
   ctx.save();
   ctx.clip(outline);
-  const amount = Math.floor(chamber.length * fraction);
-  drawPile(ctx, frame?.upper ?? chamber.slice(0, chamber.length - amount), x0, y, unit, true, colors);
-  drawPile(ctx, frame?.lower ?? pile.slice(0, amount), x0, stem + 4 * unit, unit, false, colors);
+  const upperFraction = frame ? 1 - frame.step / 10_000 : 1 - fraction;
+  const lowerFraction = frame ? frame.settled_step / 10_000 : fraction;
+  if (upperFraction > 0) {
+    const depth = upperDepth(upperFraction) * unit;
+    const area = new Path2D();
+    area.rect(x0 - unit, stem - depth, (WIDTH + 2) * unit, depth);
+    const texture = frame?.upper ?? chamber.slice(0, Math.ceil(chamber.length * upperFraction));
+    drawPile(ctx, area, texture, x0, y, unit, true, colors);
+  }
+  if (lowerFraction > 0) {
+    const floorTop = stem + 4 * unit;
+    const peak = frame?.lower_peak ?? lowerPeak(lowerFraction);
+    const area = new Path2D();
+    const margin = (WIDTH / 2 + 1) * unit;
+    const edgeY = floorTop + peak * unit + SLOPE * margin;
+    const baseY = y + height + SLOPE * margin + unit;
+    area.moveTo(x - margin, edgeY);
+    area.lineTo(x, floorTop + peak * unit);
+    area.lineTo(x + margin, edgeY);
+    area.lineTo(x + margin, baseY);
+    area.lineTo(x - margin, baseY);
+    area.closePath();
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x0 - unit, floorTop, (WIDTH + 2) * unit, HEIGHT * unit);
+    ctx.clip();
+    const texture = frame?.lower ?? pile.slice(0, Math.ceil(chamber.length * lowerFraction));
+    drawPile(ctx, area, texture, x0, floorTop, unit, false, colors);
+    ctx.restore();
+  }
   drawFlow(ctx, frame?.falling ?? [], x, stem, unit, colors);
   ctx.restore();
   ctx.strokeStyle = colors.edge;
